@@ -1,0 +1,25 @@
+# White-label overrides merged into client.config.yaml before it is embedded
+# into the endpoint binaries (build-agent-bundle.sh). Everything here is
+# cosmetic to Velociraptor - service names, install paths, scratch files -
+# so an endpoint never shows the upstream name. Keys not listed keep the
+# values the server generated (server_urls, CA, nonce, ...).
+#
+# Changing writeback paths on an already-enrolled fleet gives every endpoint
+# a fresh client id on its next start (the old id keeps its history on the
+# server). Decide these once, before the first rollout.
+Client:
+  writeback_linux: /var/ossec/socblitz/forensics.writeback.yaml
+  writeback_darwin: /Library/Ossec/socblitz/forensics.writeback.yaml
+  writeback_windows: $ProgramFiles\SocBlitz Agent\forensics.writeback.yaml
+  tempdir_windows: $ProgramFiles\SocBlitz Agent\Tools
+  windows_installer:
+    service_name: SocBlitzForensics
+    install_path: $ProgramFiles\SocBlitz Agent\socblitz-forensics.exe
+    service_description: SocBlitz Forensics endpoint service (SocBlitz)
+  darwin_installer:
+    service_name: com.socblitz.socblitz-forensics
+    install_path: /Library/Ossec/socblitz/socblitz-forensics
+  local_buffer:
+    filename_linux: /var/tmp/SOCBLITZ_Forensics_Buffer.bin
+    filename_windows: $TEMP/SOCBLITZ_Forensics_Buffer.bin
+    filename_darwin: /var/tmp/SOCBLITZ_Forensics_Buffer.bin

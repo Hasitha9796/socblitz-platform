@@ -1,0 +1,4 @@
+{"socblitz":{"type":"monitor","metric":"cpu","state":"breach","value":97,"threshold":90,"host":"web1","agent_id":"001","client_id":"C.1","mount":"","message":"web1: cpu above 90% (97%)"}}
+{"socblitz":{"type":"monitor","metric":"memory","state":"breach","value":94,"threshold":90,"host":"db1","agent_id":"002","client_id":"C.2","mount":"","message":"db1: memory above 90% (94%)"}}
+{"socblitz":{"type":"monitor","metric":"disk","state":"breach","value":96,"threshold":90,"host":"db1","agent_id":"002","client_id":"C.2","mount":"/var","message":"db1: disk /var above 90% (96%)"}}
+{"socblitz":{"type":"monitor","metric":"cpu","state":"recovered","value":40,"threshold":90,"host":"web1","agent_id":"001","client_id":"C.1","mount":"","message":"web1: cpu back under 90% (40%)"}}

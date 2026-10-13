@@ -1,0 +1,65 @@
+<!--
+  SocBlitz endpoint resource monitoring - alerts for CPU / memory / disk
+  threshold breaches reported by the SocBlitz Agents "Monitoring" feature.
+
+  Where the events come from: the dashboard's socblitzAgents plugin samples every
+  endpoint through its SocBlitz Forensics (Velociraptor) client (artifact
+  SocBlitz.Monitor.Stats), compares each sample with the thresholds set in the UI,
+  and forwards a breach/recovery to this manager via the API POST /events as
+  a JSON line {"socblitz": {...}}. The stock `json` decoder turns that into
+  socblitz.* fields; the rules below match them so the breach becomes a first-class
+  Wazuh alert (dashboards, email/Slack, case-management auto-monitor, etc.).
+
+  IDs 100900-100919 are reserved for this file. Levels: a breach is 7
+  (notable, actionable), a recovery is 3 (informational). Disk-full is bumped
+  to 10 because it tends to take services down.
+
+  These are plain field matches (no frequency windows), so wazuh-logtest
+  exercises them directly - see the samples in
+  tuning/test/monitor-events.json.
+-->
+
+<group name="socblitz,socblitz_monitor,">
+
+  <!-- Parent: any event this plugin forwards. Level 0 = never alerts on its
+       own; the specific rules below inherit from it via if_sid. -->
+  <rule id="100900" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="socblitz.type">^monitor$</field>
+    <description>SocBlitz monitor: endpoint resource event</description>
+  </rule>
+
+  <!-- Breaches -->
+  <rule id="100901" level="7">
+    <if_sid>100900</if_sid>
+    <field name="socblitz.metric">^cpu$</field>
+    <field name="socblitz.state">^breach$</field>
+    <description>SocBlitz monitor: $(socblitz.host) CPU at $(socblitz.value)% (threshold $(socblitz.threshold)%)</description>
+    <group>socblitz_monitor_breach,performance,gdpr_IV_35.7.d,</group>
+  </rule>
+
+  <rule id="100902" level="7">
+    <if_sid>100900</if_sid>
+    <field name="socblitz.metric">^memory$</field>
+    <field name="socblitz.state">^breach$</field>
+    <description>SocBlitz monitor: $(socblitz.host) memory at $(socblitz.value)% (threshold $(socblitz.threshold)%)</description>
+    <group>socblitz_monitor_breach,performance,</group>
+  </rule>
+
+  <rule id="100903" level="10">
+    <if_sid>100900</if_sid>
+    <field name="socblitz.metric">^disk$</field>
+    <field name="socblitz.state">^breach$</field>
+    <description>SocBlitz monitor: $(socblitz.host) disk $(socblitz.mount) at $(socblitz.value)% (threshold $(socblitz.threshold)%)</description>
+    <group>socblitz_monitor_breach,performance,pci_dss_10.7,</group>
+  </rule>
+
+  <!-- Recoveries (informational) -->
+  <rule id="100910" level="3">
+    <if_sid>100900</if_sid>
+    <field name="socblitz.state">^recovered$</field>
+    <description>SocBlitz monitor: $(socblitz.host) $(socblitz.metric) back under threshold ($(socblitz.value)%)</description>
+    <group>socblitz_monitor_recovery,</group>
+  </rule>
+
+</group>

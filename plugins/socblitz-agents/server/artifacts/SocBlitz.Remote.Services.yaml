@@ -1,0 +1,67 @@
+name: SocBlitz.Remote.Services
+author: SocBlitz
+description: |
+  Installed services with the same columns on every platform, for the SocBlitz
+  Agents service manager. State is "running" or "stopped"; StartMode is
+  the platform's own word (Auto/Manual/Disabled on Windows, enabled/
+  disabled/static/... on systemd, "-" on launchd).
+
+implied_permissions:
+  - EXECVE
+
+sources:
+  - precondition: SELECT OS FROM info() WHERE OS = "windows"
+    query: |
+      SELECT Name, DisplayName,
+             if(condition=State = "Running", then="running",
+                else=if(condition=State = "Stopped", then="stopped", else=lowcase(string=State))) AS State,
+             StartMode, ProcessId AS Pid, PathName AS Path, StartName AS User,
+             Description
+      FROM wmi(query="SELECT Name, DisplayName, State, StartMode, ProcessId, PathName, StartName, Description FROM Win32_Service")
+
+  - precondition: SELECT OS FROM info() WHERE OS = "linux"
+    query: |
+      LET Files <= SELECT * FROM foreach(row={
+          SELECT Stdout FROM execve(argv=["systemctl", "list-unit-files", "--type=service", "--no-legend", "--plain", "--no-pager"], length=1000000)
+        }, query={
+          SELECT Unit, StartMode FROM parse_records_with_regex(accessor="data", file=Stdout,
+             regex="(?m)^(?P<Unit>\\S+\\.service)\\s+(?P<StartMode>\\S+)")
+        })
+      LET Modes <= to_dict(item={SELECT Unit AS _key, StartMode AS _value FROM Files})
+      -- systemctl show prints properties in its own order, so the two lines
+      -- are matched as a pair in either order.
+      LET Pids <= SELECT * FROM foreach(row={
+          SELECT Stdout FROM execve(argv=["systemctl", "show", "--type=service", "--property=Id,MainPID", "--no-pager", "*.service"], length=4000000)
+        }, query={
+          SELECT parse_string_with_regex(string=Block, regex=["(?m)^Id=(?P<Id>\\S+)", "(?m)^MainPID=(?P<MainPID>\\d+)"]) AS R
+          FROM parse_records_with_regex(accessor="data", file=Stdout, regex="(?ms)(?P<Block>(?:Id=|MainPID=)[^\\n]*\\n(?:Id=|MainPID=)[^\\n]*)")
+        })
+      LET PidMap <= to_dict(item={SELECT R.Id AS _key, int(int=R.MainPID) AS _value FROM Pids WHERE R.Id})
+      SELECT * FROM foreach(row={
+          SELECT Stdout FROM execve(argv=["systemctl", "list-units", "--type=service", "--all", "--no-legend", "--plain", "--no-pager"], length=1000000)
+        }, query={
+          SELECT Unit AS Name, Description AS DisplayName,
+                 if(condition=Sub = "running", then="running", else="stopped") AS State,
+                 get(item=Modes, field=Unit) || "-" AS StartMode,
+                 get(item=PidMap, field=Unit) || 0 AS Pid,
+                 "" AS Path, "" AS User,
+                 Sub AS Description
+          FROM parse_records_with_regex(accessor="data", file=Stdout,
+             regex="(?m)^(?P<Unit>\\S+\\.service)\\s+(?P<Load>\\S+)\\s+(?P<Active>\\S+)\\s+(?P<Sub>\\S+)\\s+(?P<Description>.*)$")
+        })
+
+  - precondition: SELECT OS FROM info() WHERE OS = "darwin"
+    query: |
+      SELECT * FROM foreach(row={
+          SELECT Stdout FROM execve(argv=["launchctl", "list"], length=1000000)
+        }, query={
+          SELECT Label AS Name, Label AS DisplayName,
+                 if(condition=PID =~ "^[0-9]+$", then="running", else="stopped") AS State,
+                 "-" AS StartMode,
+                 if(condition=PID =~ "^[0-9]+$", then=int(int=PID), else=0) AS Pid,
+                 "" AS Path, "" AS User,
+                 "exit status " + Status AS Description
+          FROM parse_records_with_regex(accessor="data", file=Stdout,
+             regex="(?m)^(?P<PID>\\S+)\\s+(?P<Status>\\S+)\\s+(?P<Label>\\S+)$")
+          WHERE Label != "Label"
+        })

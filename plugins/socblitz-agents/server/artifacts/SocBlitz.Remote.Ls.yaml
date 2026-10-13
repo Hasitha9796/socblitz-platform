@@ -1,0 +1,21 @@
+name: SocBlitz.Remote.Ls
+author: SocBlitz
+description: |
+  Lists one directory on the endpoint for the SocBlitz Agents file browser.
+  On Windows an empty or "/" path lists the drives.
+
+parameters:
+  - name: Path
+    default: "/"
+
+sources:
+  - query: |
+      LET Info <= SELECT OS FROM info()
+      LET IsWindows <= Info[0].OS = "windows"
+      LET Root <= if(condition=IsWindows AND (Path = "/" OR Path = "\\" OR NOT Path),
+                     then="\\", else=Path)
+      SELECT OSPath, Name, Size,
+             Mode.String AS Mode, Mode.IsDir AS IsDir, Mode.String =~ "^L" AS IsLink,
+             Mtime, Atime, Ctime, Btime
+      FROM glob(globs="*", root=Root, accessor="file")
+      ORDER BY Name

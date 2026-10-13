@@ -1,0 +1,22 @@
+name: SocBlitz.Remote.Pslist
+author: SocBlitz
+description: |
+  Running processes with the same columns on every platform, for the SocBlitz
+  Agents task manager.
+
+sources:
+  - precondition: SELECT OS FROM info() WHERE OS = "windows"
+    query: |
+      SELECT Pid, Ppid, Name, Username, Exe, CommandLine,
+             Memory.WorkingSetSize AS Memory,
+             Times.user + Times.system AS CpuSeconds,
+             CreateTime, Threads
+      FROM pslist()
+
+  - precondition: SELECT OS FROM info() WHERE OS != "windows"
+    query: |
+      SELECT Pid, Ppid, Name, Username, Exe, CommandLine,
+             MemoryInfo.rss AS Memory,
+             Times.user + Times.system AS CpuSeconds,
+             CreateTime, NULL AS Threads
+      FROM pslist()

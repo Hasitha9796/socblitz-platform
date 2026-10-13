@@ -1,0 +1,12 @@
+{
+  "id": "socblitzSoc",
+  "version": "1.0.4",
+  "opensearchDashboardsVersion": "2.19.5",
+  "server": true,
+  "ui": true,
+  "requiredPlugins": [
+    "navigation"
+  ],
+  "optionalPlugins": [],
+  "requiredBundles": []
+}

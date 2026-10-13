@@ -1,0 +1,23 @@
+{
+  "name": "socblitz-ueba",
+  "version": "1.0.3",
+  "description": "SocBlitz UEBA — user and entity behaviour analytics on top of Wazuh alerts: per-user/host/IP risk scores, behaviour anomalies against each entity's own baseline, entity timelines, watchlists and Wazuh alerts when risk crosses a threshold. Lives in the dashboard's Analytics section.",
+  "license": "Apache-2.0",
+  "main": "target/server/index.js",
+  "opensearchDashboards": {
+    "version": "2.19.5",
+    "templateVersion": "1.0.0"
+  },
+  "scripts": {
+    "build": "yarn plugin-helpers build",
+    "plugin-helpers": "node ../../scripts/plugin_helpers",
+    "osd": "node ../../scripts/osd"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  },
+  "devDependencies": {},
+  "peerDependencies": {
+    "@osd/config-schema": "*"
+  }
+}

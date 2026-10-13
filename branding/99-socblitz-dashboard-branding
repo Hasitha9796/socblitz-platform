@@ -1,0 +1,7 @@
+// SocBlitz: re-apply Wazuh dashboard branding after wazuh-dashboard
+// is installed or upgraded. Cheap no-op on every other apt run — it only
+// does real work when wazuh-dashboard's installed version has changed
+// since the last time branding was applied.
+DPkg::Post-Invoke {
+"/opt/socblitz/branding/reapply-if-changed.sh >>/var/log/socblitz-branding.log 2>&1 || true";
+};

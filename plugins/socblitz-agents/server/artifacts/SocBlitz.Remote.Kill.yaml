@@ -1,0 +1,20 @@
+name: SocBlitz.Remote.Kill
+author: SocBlitz
+description: |
+  Terminates one process by PID (SocBlitz Agents task manager).
+
+required_permissions:
+  - EXECVE
+
+parameters:
+  - name: Pid
+    type: int
+    default: "0"
+
+sources:
+  - query: |
+      LET Before <= SELECT Name, Exe FROM pslist(pid=Pid)
+      SELECT Pid, Before[0].Name AS Name, Before[0].Exe AS Exe,
+             pskill(pid=Pid) AS Result
+      FROM scope()
+      WHERE Pid > 0

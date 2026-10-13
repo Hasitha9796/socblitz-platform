@@ -1,0 +1,215 @@
+<!--
+  SocBlitz response workflows - IDs 100400-100429
+
+  The dashboard's socblitzWorkflow plugin (plugins/workflow) runs SOAR-style
+  playbooks on alerts. It forwards one JSON line {"socblitz_workflow": {...}} per
+  audit-worthy event to this manager through the API (POST /events); the
+  stock json decoder turns it into socblitz_workflow.* fields and these rules make
+  every automated decision and action a first-class, searchable Wazuh alert.
+
+  socblitz_workflow.kind       run_completed | run_failed | containment |
+                          approval_requested | approval_granted | approval_rejected |
+                          approval_timeout | kill_switch | workflow_change | run_cap |
+                          incident | note | manager_block
+  socblitz_workflow.message    human summary          socblitz_workflow.workflow   workflow name
+  socblitz_workflow.run_id     run id                 socblitz_workflow.mode       simulate | live
+  socblitz_workflow.case       case number            socblitz_workflow.level_hint low|medium|high|critical (incident)
+  containment:            socblitz_workflow.action (block_ip | disable_account | isolate | release | active_response), .ip, .user
+
+  Workflow triggers ignore alerts that carry data.socblitz_workflow, so these can
+  never start a workflow loop.
+
+  100420-100422 block an IP on the MANAGER itself: the Wazuh API cannot send an
+  active response to agent 000, so the plugin sends {"socblitz_workflow":
+  {"kind":"manager_block","timeout":"600|3600|86400"}, "srcip": "<ip>"} and
+  install-workflow-ar.sh binds firewall-drop (location server) to these rules.
+
+  100419 is an anchor that never matches: tuning/workflow/install-workflow-ar.sh
+  points the timed <active-response> blocks at it, which registers commands
+  such as firewall-drop3600 in ar.conf for the API without any rule ever
+  firing them automatically.
+-->
+<group name="socblitz,socblitz_workflow,">
+
+  <rule id="100400" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="socblitz_workflow.kind">\.+</field>
+    <description>SocBlitz response workflow event.</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Runs ===== -->
+
+  <rule id="100401" level="3">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^run_completed$</field>
+    <description>Workflow: $(socblitz_workflow.message)</description>
+    <group>workflow_run,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100402" level="7">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^run_failed$</field>
+    <description>Workflow FAILED: $(socblitz_workflow.message)</description>
+    <group>workflow_run,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100403" level="10">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^containment$</field>
+    <description>Workflow containment executed: $(socblitz_workflow.message)</description>
+    <group>workflow_containment,active_response,pci_dss_11.4,gdpr_IV_35.7.d,nist_800_53_SI.4,nist_800_53_IR.4,tsc_CC7.4,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Approvals ===== -->
+
+  <rule id="100404" level="6">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^approval_requested$</field>
+    <description>Workflow approval needed ($(socblitz_workflow.workflow)): $(socblitz_workflow.message)</description>
+    <group>workflow_approval,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100405" level="3">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^approval_granted$</field>
+    <description>Workflow approval granted: $(socblitz_workflow.message)</description>
+    <group>workflow_approval,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100406" level="5">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^approval_rejected$</field>
+    <description>Workflow approval rejected: $(socblitz_workflow.message)</description>
+    <group>workflow_approval,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100407" level="6">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^approval_timeout$</field>
+    <description>Workflow approval TIMED OUT ($(socblitz_workflow.workflow)): $(socblitz_workflow.message)</description>
+    <group>workflow_approval,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Governance ===== -->
+
+  <rule id="100408" level="8">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^kill_switch$</field>
+    <description>Workflow automation kill switch: $(socblitz_workflow.message)</description>
+    <group>workflow_governance,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100409" level="4">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^workflow_change$</field>
+    <description>Workflow change: $(socblitz_workflow.message)</description>
+    <group>workflow_governance,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100410" level="8">
+    <if_sid>100409</if_sid>
+    <field name="socblitz_workflow.message">LIVE containment</field>
+    <description>Workflow switched to LIVE containment: $(socblitz_workflow.message)</description>
+    <group>workflow_governance,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100411" level="7">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^run_cap$</field>
+    <description>Workflow rate cap reached: $(socblitz_workflow.message)</description>
+    <group>workflow_governance,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Incidents declared by a workflow ("Raise Wazuh alert" step) ===== -->
+
+  <rule id="100412" level="8">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^incident$</field>
+    <description>Workflow incident: $(socblitz_workflow.message)</description>
+    <group>workflow_incident,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100413" level="13">
+    <if_sid>100412</if_sid>
+    <field name="socblitz_workflow.level_hint">^critical$</field>
+    <description>Workflow CRITICAL incident: $(socblitz_workflow.message)</description>
+    <group>workflow_incident,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100414" level="11">
+    <if_sid>100412</if_sid>
+    <field name="socblitz_workflow.level_hint">^high$</field>
+    <description>Workflow incident (high): $(socblitz_workflow.message)</description>
+    <group>workflow_incident,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100415" level="5">
+    <if_sid>100412</if_sid>
+    <field name="socblitz_workflow.level_hint">^low$</field>
+    <description>Workflow incident (low): $(socblitz_workflow.message)</description>
+    <group>workflow_incident,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100416" level="3">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^note$</field>
+    <description>Workflow note: $(socblitz_workflow.message)</description>
+    <group>workflow_run,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- Anchor for API-only active responses (see header). Never matches. -->
+
+  <rule id="100419" level="0">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^__socblitz_ar_anchor_never_matches__$</field>
+    <description>SocBlitz workflow active-response anchor (never fires).</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Manager-side IP blocks (see header) ===== -->
+
+  <rule id="100420" level="10">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^manager_block$</field>
+    <field name="socblitz_workflow.timeout">^600$</field>
+    <description>Workflow blocked $(srcip) on the manager for 10 minutes ($(socblitz_workflow.workflow))</description>
+    <group>workflow_containment,active_response,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100421" level="10">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^manager_block$</field>
+    <field name="socblitz_workflow.timeout">^3600$</field>
+    <description>Workflow blocked $(srcip) on the manager for 1 hour ($(socblitz_workflow.workflow))</description>
+    <group>workflow_containment,active_response,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100422" level="10">
+    <if_sid>100400</if_sid>
+    <field name="socblitz_workflow.kind">^manager_block$</field>
+    <field name="socblitz_workflow.timeout">^86400$</field>
+    <description>Workflow blocked $(srcip) on the manager for 24 hours ($(socblitz_workflow.workflow))</description>
+    <group>workflow_containment,active_response,</group>
+    <options>no_full_log</options>
+  </rule>
+
+</group>

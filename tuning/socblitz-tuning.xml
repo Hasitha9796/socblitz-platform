@@ -1,0 +1,80 @@
+<!--
+  SocBlitz detection tuning - correlation rules that turn streams of
+  low-value atomic alerts into a few incident-grade ones, plus a suppression
+  hook for trusted sources. IDs 100010-100099 are reserved for this file.
+
+  Why these exist: stock rule 5712 ("sshd brute force", level 10) needs 8
+  failures within 120 s from one IP. Real internet bots pace themselves at
+  1-4 attempts a minute, so 5712 never fires and the SOC only ever sees the
+  level-5 "Invalid user" atoms - one per attempt. Sentinel & co. show one
+  incident per attacker instead. These rules do the same over a 1-hour window.
+
+  Design note - why every rule here watches a specific SID, not a group:
+  analysisd adds an event to EITHER the if_matched_sid list OR the
+  if_matched_group lists, never both (src/analysisd/analysisd.c, the
+  `else if (group_prev_matched)` after the sid_prev_matched block). Because
+  stock 5712/5763 already watch 5710/5760 by sid, sshd failures never reach
+  the "authentication_failed" group list, so an if_matched_group rule on it
+  is silently dead (stock 40111 included). Watching the sid works.
+
+  Loaded from /var/ossec/etc/rules/ (a rule_dir in ossec.conf). Applied and
+  validated by apply-tuning.sh. wazuh-logtest can't exercise the frequency
+  windows realistically; test against the live engine instead (see README).
+-->
+
+<group name="socblitz,sshd,">
+
+  <!-- Slow brute force with invalid usernames: 10 x rule 5710 from one IP
+       inside an hour. Stock 5712 covers the fast case (8 in 2 min); if it
+       fires first, its event leaves the 5710 list and this one just needs
+       ten more. ignore=300 stops re-firing on every further attempt. -->
+  <rule id="100010" level="10" frequency="10" timeframe="3600" ignore="300">
+    <if_matched_sid>5710</if_matched_sid>
+    <same_srcip />
+    <description>SocBlitz: SSH brute force (slow) - $(srcip) tried 10+ invalid usernames within an hour</description>
+    <mitre>
+      <id>T1110.001</id>
+      <id>T1087</id>
+    </mitre>
+    <group>brute_force,authentication_failures,pci_dss_11.4,pci_dss_10.2.4,pci_dss_10.2.5,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.4,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- Same thing for wrong passwords on EXISTING users (rule 5760). Only
+       possible where PasswordAuthentication is on; harmless otherwise. -->
+  <rule id="100011" level="10" frequency="10" timeframe="3600" ignore="300">
+    <if_matched_sid>5760</if_matched_sid>
+    <same_srcip />
+    <description>SocBlitz: SSH brute force (slow) - $(srcip) failed 10+ passwords for $(dstuser) within an hour</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+    <group>brute_force,authentication_failures,pci_dss_11.4,pci_dss_10.2.4,pci_dss_10.2.5,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.4,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- The one that matters: a SUCCESSFUL login from an IP that produced a
+       brute-force alert (5712, 5763, 100010, 100011 - all carry the
+       "authentication_failures" group) within the last hour. Stock 40112 is
+       the same idea with a 240 s window; this is the slow-attacker version. -->
+  <rule id="100012" level="12" timeframe="3600">
+    <if_group>authentication_success</if_group>
+    <if_matched_group>authentication_failures</if_matched_group>
+    <same_srcip />
+    <description>SocBlitz: login SUCCEEDED from $(srcip) after a brute-force alert - possible credential compromise</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1078</id>
+    </mitre>
+    <group>brute_force,pci_dss_10.2.4,pci_dss_10.2.5,pci_dss_11.4,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- Trusted sources (vulnerability scanners, jump hosts, monitoring) go in
+       etc/lists/socblitz-trusted-ips. Their SSH auth failures drop to level 2:
+       still processed, never indexed (log_alert_level is 3), and because this
+       child rule wins, they don't feed the brute-force counters above. -->
+  <rule id="100013" level="2">
+    <if_sid>5710,5716,5760</if_sid>
+    <list field="srcip" lookup="address_match_key">etc/lists/socblitz-trusted-ips</list>
+    <description>SocBlitz: SSH auth failure from trusted source $(srcip) - suppressed</description>
+  </rule>
+
+</group>

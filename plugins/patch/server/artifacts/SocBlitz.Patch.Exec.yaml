@@ -1,0 +1,43 @@
+name: SocBlitz.Patch.Exec
+author: SocBlitz
+description: |
+  Runs one of the SocBlitz patch-management scripts (scan for available updates,
+  install updates, reboot) on the endpoint and returns its output. The
+  script and its JSON arguments are written to temporary files and the
+  interpreter is started with argv = [interpreter, script, args]; nothing
+  from the arguments is ever spliced into a command line. Both files are
+  removed when the collection ends.
+
+  Velociraptor runs as SYSTEM / root, so the script does too. The artifact
+  requires the EXECVE permission.
+
+required_permissions:
+  - EXECVE
+
+parameters:
+  - name: Shell
+    default: auto
+    description: auto | powershell | sh
+  - name: Script
+    default: ""
+    description: The script body.
+  - name: Args
+    default: "{}"
+    description: JSON arguments handed to the script as a file path.
+  - name: PowerShellExe
+    default: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+
+sources:
+  - query: |
+      LET Info <= SELECT OS FROM info()
+      LET IsWindows <= Info[0].OS = "windows"
+      LET Eff <= if(condition=Shell = "auto" OR NOT Shell,
+                    then=if(condition=IsWindows, then="powershell", else="sh"),
+                    else=Shell)
+      LET File <= tempfile(data=Script, extension=if(condition=Eff = "powershell", then=".ps1", else=".sh"))
+      LET ArgsFile <= tempfile(data=Args, extension=".json")
+      LET Argv <= if(condition=Eff = "powershell",
+          then=[PowerShellExe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", File, ArgsFile],
+          else=["sh", File, ArgsFile])
+      SELECT Eff AS Shell, Stdout, Stderr, ReturnCode, Complete
+      FROM execve(argv=Argv, length=4000000)

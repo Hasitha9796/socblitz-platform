@@ -1,0 +1,23 @@
+{
+  "name": "socblitz-soc",
+  "version": "1.0.4",
+  "description": "SocBlitz SOC Overview — a single-screen operations console over the Wazuh alerts: live alert rate, severity KPIs, platform health, attack map with source geolocation, live alert stream, alerts over time, top attacker IPs and MITRE ATT&CK coverage.",
+  "license": "Apache-2.0",
+  "main": "target/server/index.js",
+  "opensearchDashboards": {
+    "version": "2.19.5",
+    "templateVersion": "1.0.0"
+  },
+  "scripts": {
+    "build": "yarn plugin-helpers build",
+    "plugin-helpers": "node ../../scripts/plugin_helpers",
+    "osd": "node ../../scripts/osd"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  },
+  "devDependencies": {},
+  "peerDependencies": {
+    "@osd/config-schema": "*"
+  }
+}

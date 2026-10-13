@@ -1,0 +1,21 @@
+name: SocBlitz.Remote.Put
+author: SocBlitz
+description: |
+  Writes a small file onto the endpoint (content arrives base64 encoded).
+  Used by the SocBlitz Agents file browser upload button. Requires the
+  FILESYSTEM_WRITE permission.
+
+required_permissions:
+  - FILESYSTEM_WRITE
+
+parameters:
+  - name: Path
+    default: ""
+  - name: ContentBase64
+    default: ""
+
+sources:
+  - query: |
+      LET Written <= copy(filename=base64decode(string=ContentBase64),
+                          accessor="data", dest=Path)
+      SELECT Path, Written, Size FROM stat(filename=Path, accessor="file")

@@ -1,0 +1,740 @@
+/*
+ * SocBlitz platform shell — brand layer for the Wazuh dashboard
+ * (OpenSearch Dashboards 2.19 / OUI 1.x under the hood).
+ *
+ * This file assumes OpenSearch Dashboards is running its OWN dark theme
+ * (apply-socblitz-branding.sh forces `theme:darkMode: true` through
+ * uiSettings.overrides). The dark theme already gives every component
+ * matching dark backgrounds and light text; this stylesheet only reshapes
+ * the chrome so the product reads as SocBlitz rather than stock Wazuh:
+ *
+ *   - Rubik typeface (shipped inside OSD at /ui/fonts, so nothing to host)
+ *   - slim gradient header with the wordmark, no OSD help/docs menu
+ *   - narrow dark side rail with an blue active indicator
+ *   - segmented (pill) tabs, pill buttons, rounded panels/cards/toasts
+ *   - full-screen branded login card
+ *
+ * It is injected by nginx (see ../nginx/socblitz-dashboard.conf), so it
+ * survives every wazuh-dashboard upgrade untouched.
+ *
+ * Selector sources, for when a Wazuh upgrade moves something:
+ *   header ......... data-test-subj="headerGlobalNav", .logoContainer,
+ *                    toggleNavButton, helpMenuButton (OSD core bundle)
+ *   side nav ....... EuiCollapsibleNav = push-type EuiFlyout; OUI measures
+ *                    its rendered width and pads <body> to match, so the
+ *                    width can be changed here safely
+ *   login .......... ul.login-wrapper inside .app-wrapper.hidden-chrome
+ *                    (securityDashboards plugin)
+ */
+
+@font-face {
+  font-family: "SocBlitz Rubik";
+  src: url("/ui/fonts/rubik/Rubik-VariableFont_wght.ttf") format("truetype");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SocBlitz Rubik";
+  src: url("/ui/fonts/rubik/Rubik-Italic-VariableFont_wght.ttf") format("truetype");
+  font-weight: 300 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  --socblitz-bg: #111217;
+  --socblitz-bg-elevated: #15161c;
+  --socblitz-surface: #1b1d24;
+  --socblitz-surface-raised: #22242c;
+  --socblitz-border: #2c2f3a;
+  --socblitz-border-strong: #3a3e4d;
+  --socblitz-text: #e8e9ee;
+  --socblitz-text-dim: #9a9db0;
+  --socblitz-accent: #2f7bff;
+  --socblitz-accent-strong: #5b9bff;
+  --socblitz-accent-soft: rgba(47, 123, 255, 0.14);
+  --socblitz-accent-glow: rgba(47, 123, 255, 0.35);
+  --socblitz-danger: #e0554f;
+  --socblitz-radius-sm: 8px;
+  --socblitz-radius-md: 14px;
+  --socblitz-radius-lg: 20px;
+  --socblitz-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  --socblitz-font: "SocBlitz Rubik", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --socblitz-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --socblitz-nav-w: 264px;
+}
+
+/* =========================================================================
+   Typography
+   ========================================================================= */
+html,
+body,
+.euiBody,
+.euiText,
+.euiTitle,
+.euiButton,
+.euiButtonEmpty,
+.euiTab,
+.euiFormLabel,
+.euiFieldText,
+.euiFieldSearch,
+.euiFieldPassword,
+.euiSelect,
+.euiTextArea,
+.euiComboBox,
+.euiTableCellContent,
+.euiBadge,
+.euiBreadcrumb,
+.euiListGroupItem__label,
+.euiCollapsibleNavGroup__title,
+.osdGlobalNavbar {
+  font-family: var(--socblitz-font) !important;
+}
+.euiCodeBlock,
+.euiCode,
+code,
+pre,
+kbd {
+  font-family: var(--socblitz-mono) !important;
+}
+.euiTitle {
+  letter-spacing: -0.01em;
+  font-weight: 600 !important;
+}
+
+/* =========================================================================
+   Page canvas
+   ========================================================================= */
+html,
+body,
+#opensearch-dashboards-body,
+.euiBody,
+.euiPage,
+.euiPageBody,
+.euiPageContent,
+.euiPageContentBody,
+.application {
+  background-color: var(--socblitz-bg) !important;
+}
+.app-wrapper {
+  background:
+    radial-gradient(900px 420px at 85% -12%, rgba(47, 123, 255, 0.07), transparent 65%),
+    var(--socblitz-bg) !important;
+}
+
+/* =========================================================================
+   Header (49px fixed bar shipped by OSD; height is left alone so flyouts,
+   the docked nav and body padding stay aligned)
+   ========================================================================= */
+.euiHeader {
+  background: linear-gradient(180deg, #1a1c24 0%, #14151a 100%) !important;
+  border-bottom: 1px solid var(--socblitz-border) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03), 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+}
+.euiHeader::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--socblitz-accent) 0%, var(--socblitz-accent-strong) 35%, transparent 80%);
+  pointer-events: none;
+}
+.euiHeaderSection,
+.euiHeaderSectionItem {
+  border: none !important;
+}
+.euiHeaderSectionItemButton {
+  border-radius: 10px !important;
+  transition: background 0.15s ease;
+}
+.euiHeaderSectionItemButton:hover,
+.euiHeaderSectionItemButton:focus {
+  background: var(--socblitz-accent-soft) !important;
+}
+[data-test-subj="toggleNavButton"] {
+  margin-left: 4px;
+}
+.logoContainer {
+  display: flex !important;
+  align-items: center;
+  padding: 0 14px 0 8px !important;
+  height: 100%;
+}
+.logoContainer .logoImage {
+  height: 24px !important;
+  width: auto !important;
+  max-width: none !important;
+}
+/* Breadcrumb trail as a quiet uppercase label with the current page in accent */
+.euiBreadcrumbs {
+  font-size: 12px !important;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.euiBreadcrumb,
+.euiBreadcrumb:not(.euiBreadcrumb--last) {
+  color: var(--socblitz-text-dim) !important;
+}
+.euiBreadcrumb--last,
+.euiBreadcrumbs .euiBreadcrumb:last-child {
+  color: var(--socblitz-accent) !important;
+  font-weight: 600 !important;
+}
+.euiBreadcrumbSeparator {
+  background: var(--socblitz-border-strong) !important;
+}
+/* OSD's help menu links to Wazuh/OpenSearch documentation — remove it. */
+[data-test-subj="helpMenuButton"],
+#headerHelpMenu {
+  display: none !important;
+}
+
+/* =========================================================================
+   Side navigation (docked push flyout)
+   ========================================================================= */
+.euiCollapsibleNav {
+  width: var(--socblitz-nav-w) !important;
+  max-width: var(--socblitz-nav-w) !important;
+  background: var(--socblitz-bg-elevated) !important;
+  border-right: 1px solid var(--socblitz-border) !important;
+  box-shadow: none !important;
+}
+.euiCollapsibleNav .euiFlyout__closeButton {
+  background: var(--socblitz-surface-raised) !important;
+  border: 1px solid var(--socblitz-border) !important;
+}
+.euiCollapsibleNavGroup,
+.euiCollapsibleNavGroup--dark,
+.euiCollapsibleNavGroup--light,
+.euiCollapsibleNavGroup--none {
+  background: transparent !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04) !important;
+}
+.euiCollapsibleNavGroup__heading {
+  padding: 14px 16px 6px !important;
+}
+.euiCollapsibleNavGroup__title,
+.euiCollapsibleNavGroup__heading .euiTitle {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--socblitz-text-dim) !important;
+}
+.euiCollapsibleNavGroup__heading .euiIcon,
+.euiCollapsibleNavGroup__heading .euiAccordion__iconWrapper {
+  color: var(--socblitz-text-dim) !important;
+}
+.euiCollapsibleNav .euiListGroup {
+  padding: 4px 8px 10px !important;
+}
+.euiCollapsibleNav .euiListGroupItem {
+  margin: 1px 0 !important;
+}
+.euiCollapsibleNav .euiListGroupItem__button {
+  border-radius: 10px !important;
+  padding: 8px 12px !important;
+  color: var(--socblitz-text) !important;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+.euiCollapsibleNav .euiListGroupItem__button:hover,
+.euiCollapsibleNav .euiListGroupItem__button:focus {
+  background: rgba(255, 255, 255, 0.05) !important;
+  text-decoration: none !important;
+}
+.euiCollapsibleNav .euiListGroupItem__icon {
+  color: var(--socblitz-text-dim) !important;
+}
+.euiCollapsibleNav .euiListGroupItem-isActive .euiListGroupItem__button {
+  background: var(--socblitz-accent-soft) !important;
+  box-shadow: inset 3px 0 0 var(--socblitz-accent) !important;
+}
+.euiCollapsibleNav .euiListGroupItem-isActive .euiListGroupItem__label,
+.euiCollapsibleNav .euiListGroupItem-isActive .euiListGroupItem__icon {
+  color: var(--socblitz-accent) !important;
+  font-weight: 600 !important;
+}
+.euiCollapsibleNav .euiListGroupItem__label {
+  font-size: 14px !important;
+}
+.euiCollapsibleNav .euiHorizontalRule {
+  background: var(--socblitz-border) !important;
+}
+/* Pin/unpin buttons only on hover */
+.euiCollapsibleNav .euiListGroupItem__extraAction {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.euiCollapsibleNav .euiListGroupItem:hover .euiListGroupItem__extraAction {
+  opacity: 1;
+}
+
+/* =========================================================================
+   Panels, cards, page headers
+   ========================================================================= */
+.euiPanel {
+  background: var(--socblitz-surface) !important;
+  border: 1px solid var(--socblitz-border) !important;
+  border-radius: var(--socblitz-radius-md) !important;
+  box-shadow: none !important;
+}
+.euiPanel--transparent,
+.euiPanel--subdued,
+.euiPanel--plain.euiPanel--noShadow.euiPanel--noBorder {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+.euiPanel--hasShadow {
+  box-shadow: var(--socblitz-shadow) !important;
+}
+.euiCard {
+  border-radius: var(--socblitz-radius-md) !important;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.euiCard:hover,
+.euiCard:focus-within {
+  transform: translateY(-2px);
+  border-color: var(--socblitz-accent) !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4), 0 0 0 1px var(--socblitz-accent-glow) !important;
+}
+.euiCard__title,
+.wz-module-card-title {
+  font-weight: 600 !important;
+}
+.euiPageHeader,
+.euiPageContentHeader {
+  border-bottom: 1px solid var(--socblitz-border) !important;
+  padding-bottom: 12px;
+}
+.euiPageHeader .euiTitle,
+.euiPageContentHeader .euiTitle {
+  position: relative;
+  padding-left: 14px;
+}
+.euiPageHeader .euiTitle::before,
+.euiPageContentHeader .euiTitle::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.15em;
+  bottom: 0.15em;
+  width: 4px;
+  border-radius: 4px;
+  background: var(--socblitz-accent);
+}
+.euiStat__title {
+  font-weight: 700 !important;
+  letter-spacing: -0.02em;
+}
+
+/* =========================================================================
+   Tabs — segmented pill control instead of underlined tabs
+   ========================================================================= */
+.euiTabs {
+  display: inline-flex !important;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px !important;
+  background: var(--socblitz-surface-raised) !important;
+  border: 1px solid var(--socblitz-border) !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  max-width: 100%;
+}
+.euiTabs--expand {
+  display: flex !important;
+}
+.euiTab {
+  border-radius: 999px !important;
+  padding: 6px 16px !important;
+  font-weight: 500 !important;
+  color: var(--socblitz-text-dim) !important;
+  box-shadow: none !important;
+  line-height: 1.4 !important;
+}
+.euiTab::before,
+.euiTab::after {
+  display: none !important;
+}
+.euiTab:hover:not(.euiTab-isSelected) {
+  color: var(--socblitz-text) !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+.euiTab-isSelected {
+  background: var(--socblitz-accent) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+.euiTab-isSelected .euiTab__content {
+  color: #ffffff !important;
+}
+
+/* =========================================================================
+   Buttons & links
+   ========================================================================= */
+.euiButton,
+.euiButtonEmpty {
+  border-radius: 999px !important;
+  font-weight: 600 !important;
+}
+.euiButton--primary.euiButton--fill {
+  background: var(--socblitz-accent) !important;
+  border-color: var(--socblitz-accent) !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 0 0 var(--socblitz-accent-glow);
+  transition: box-shadow 0.15s ease, background 0.15s ease;
+}
+.euiButton--primary.euiButton--fill:hover,
+.euiButton--primary.euiButton--fill:focus {
+  background: var(--socblitz-accent-strong) !important;
+  border-color: var(--socblitz-accent-strong) !important;
+  box-shadow: 0 0 0 4px var(--socblitz-accent-soft);
+}
+.euiButton--primary:not(.euiButton--fill) {
+  border-color: var(--socblitz-accent) !important;
+  color: var(--socblitz-accent) !important;
+}
+.euiButtonEmpty--primary,
+.euiButtonIcon--primary {
+  color: var(--socblitz-accent) !important;
+}
+.euiButton--danger.euiButton--fill {
+  background: var(--socblitz-danger) !important;
+  border-color: var(--socblitz-danger) !important;
+}
+.euiLink,
+.euiLink.euiLink--primary {
+  color: var(--socblitz-accent) !important;
+}
+.euiLink:hover,
+.euiLink:focus {
+  color: var(--socblitz-accent-strong) !important;
+}
+
+/* =========================================================================
+   Forms
+   ========================================================================= */
+.euiFieldText,
+.euiFieldSearch,
+.euiFieldNumber,
+.euiFieldPassword,
+.euiSelect,
+.euiTextArea,
+.euiComboBox__inputWrap,
+.euiSuperSelectControl {
+  border-radius: var(--socblitz-radius-sm) !important;
+  background: var(--socblitz-surface-raised) !important;
+  box-shadow: inset 0 0 0 1px var(--socblitz-border) !important;
+}
+.euiFieldText:focus,
+.euiFieldSearch:focus,
+.euiFieldNumber:focus,
+.euiFieldPassword:focus,
+.euiSelect:focus,
+.euiTextArea:focus,
+.euiComboBox__inputWrap--isFocused,
+.euiFormControlLayout--group:focus-within {
+  box-shadow: inset 0 0 0 2px var(--socblitz-accent), 0 0 0 4px var(--socblitz-accent-soft) !important;
+  background-image: none !important;
+}
+.euiFormLabel {
+  color: var(--socblitz-text-dim) !important;
+  font-weight: 500 !important;
+}
+.euiSwitch__body,
+.euiCheckbox__input:checked + .euiCheckbox__square,
+.euiRadio__input:checked + .euiRadio__circle {
+  background-color: var(--socblitz-accent) !important;
+  border-color: var(--socblitz-accent) !important;
+}
+.euiFilterButton-hasActiveFilters {
+  color: var(--socblitz-accent) !important;
+}
+
+/* =========================================================================
+   Tables & data grids
+   ========================================================================= */
+.euiTableHeaderCell,
+.euiDataGridHeaderCell {
+  color: var(--socblitz-text-dim) !important;
+  font-weight: 600 !important;
+  text-transform: uppercase;
+  font-size: 11px !important;
+  letter-spacing: 0.06em;
+}
+.euiTableRow:hover {
+  background: var(--socblitz-accent-soft) !important;
+}
+.euiTableRow-isSelected {
+  background: rgba(47, 123, 255, 0.08) !important;
+}
+.euiDataGrid,
+.euiDataGridHeader {
+  background: var(--socblitz-surface) !important;
+}
+.euiDataGrid--bordersAll {
+  border-radius: var(--socblitz-radius-sm);
+  overflow: hidden;
+}
+
+/* =========================================================================
+   Badges, callouts, toasts, progress
+   ========================================================================= */
+.euiBadge {
+  border-radius: 999px !important;
+  font-weight: 600 !important;
+}
+.euiCallOut {
+  border-radius: var(--socblitz-radius-sm) !important;
+}
+.euiToast {
+  border-radius: var(--socblitz-radius-md) !important;
+  border: 1px solid var(--socblitz-border) !important;
+  border-left: 4px solid var(--socblitz-accent) !important;
+  background: var(--socblitz-surface-raised) !important;
+  box-shadow: var(--socblitz-shadow) !important;
+}
+.euiToast--danger {
+  border-left-color: var(--socblitz-danger) !important;
+}
+.euiProgress--primary .euiProgress__data,
+.euiProgress--primary::-webkit-progress-value,
+.euiProgress--primary::-moz-progress-bar {
+  background-color: var(--socblitz-accent) !important;
+}
+.euiLoadingSpinner {
+  border-top-color: var(--socblitz-accent) !important;
+}
+.euiLoadingChart__bar {
+  background-color: var(--socblitz-accent) !important;
+}
+
+/* =========================================================================
+   Modals, flyouts, popovers
+   ========================================================================= */
+.euiModal,
+.euiFlyout:not(.euiCollapsibleNav) {
+  background: var(--socblitz-surface) !important;
+  border-radius: var(--socblitz-radius-lg) !important;
+  border: 1px solid var(--socblitz-border) !important;
+}
+.euiFlyout:not(.euiCollapsibleNav) {
+  border-radius: var(--socblitz-radius-lg) 0 0 var(--socblitz-radius-lg) !important;
+}
+.euiModalHeader__title {
+  font-weight: 600 !important;
+}
+.euiPopover__panel,
+.euiContextMenu,
+.euiToolTipPopover {
+  background: var(--socblitz-surface-raised) !important;
+  border-radius: var(--socblitz-radius-sm) !important;
+  border: 1px solid var(--socblitz-border) !important;
+}
+.euiOverlayMask {
+  background: rgba(10, 11, 14, 0.7) !important;
+  backdrop-filter: blur(2px);
+}
+
+/* =========================================================================
+   Scrollbars (WebKit)
+   ========================================================================= */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--socblitz-bg);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--socblitz-border-strong);
+  border-radius: 999px;
+  border: 2px solid var(--socblitz-bg);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--socblitz-accent);
+}
+
+/* =========================================================================
+   Login screen — full-bleed branded card
+   Markup (securityDashboards): .app-wrapper.hidden-chrome > … >
+   ul.login-wrapper > [img brand] [EuiText title] [EuiText subtitle] form
+   ========================================================================= */
+.app-wrapper.hidden-chrome {
+  min-height: 100vh;
+  background:
+    radial-gradient(700px 460px at 15% 10%, rgba(47, 123, 255, 0.12), transparent 60%),
+    radial-gradient(900px 600px at 85% 90%, rgba(47, 123, 255, 0.06), transparent 60%),
+    linear-gradient(180deg, #0f1014 0%, #15161c 100%) !important;
+}
+.app-wrapper.hidden-chrome::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%);
+}
+.login-wrapper {
+  position: relative !important;
+  width: 420px !important;
+  max-width: calc(100vw - 32px);
+  margin: 8vh auto 0 !important;
+  padding: 44px 40px 36px !important;
+  background: rgba(27, 29, 36, 0.92) !important;
+  border: 1px solid var(--socblitz-border) !important;
+  border-radius: var(--socblitz-radius-lg) !important;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(47, 123, 255, 0.08) !important;
+  backdrop-filter: blur(12px);
+  list-style: none;
+  overflow: hidden;
+}
+.login-wrapper::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--socblitz-accent), var(--socblitz-accent-strong), transparent);
+}
+.login-wrapper .euiImage,
+.login-wrapper .euiImage__img {
+  max-width: 260px !important;
+  margin: 0 auto 8px;
+  display: block;
+}
+.login-wrapper .euiText--medium {
+  font-size: 22px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+  color: var(--socblitz-text) !important;
+}
+.login-wrapper .euiText--small {
+  color: var(--socblitz-text-dim) !important;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  margin-bottom: 16px;
+}
+.login-wrapper form {
+  padding: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+.login-wrapper .euiFieldText,
+.login-wrapper .euiFieldPassword {
+  height: 44px !important;
+  font-size: 15px !important;
+}
+.login-wrapper .euiFormRow + .euiFormRow {
+  margin-top: 14px !important;
+}
+.login-wrapper .btn-login,
+.login-wrapper .euiButton--fill {
+  height: 44px !important;
+  margin-top: 18px;
+  font-size: 15px !important;
+  letter-spacing: 0.02em;
+  background: var(--socblitz-accent) !important;
+  border-color: var(--socblitz-accent) !important;
+  color: #ffffff !important;
+}
+.login-wrapper .btn-login:hover,
+.login-wrapper .euiButton--fill:hover {
+  background: var(--socblitz-accent-strong) !important;
+  box-shadow: 0 0 0 4px var(--socblitz-accent-soft);
+}
+.login-wrapper .euiCallOut {
+  margin-top: 12px;
+}
+
+/* =========================================================================
+   Case Management plugin (plugins/wazuhCaseManagement)
+   The plugin themes itself through --cm-* custom properties declared on
+   :root / .caseManagement__theme--light / .caseManagement__theme--dark.
+   The plugin injects its stylesheet at runtime, after this one, so order
+   cannot win — the extra `html` in each selector gives these declarations
+   higher specificity than the plugin's own. Both its light and dark
+   variants are pointed at the dark palette because the dashboard itself is
+   forced to dark mode.
+   ========================================================================= */
+html:root,
+html .caseManagement__theme--light,
+html .caseManagement__theme--dark {
+  --cm-bg: transparent;
+  --cm-surface: var(--socblitz-surface);
+  --cm-surface-hover: var(--socblitz-surface-raised);
+  --cm-surface-raised: var(--socblitz-surface-raised);
+  --cm-surface-sunken: var(--socblitz-bg);
+  --cm-border: var(--socblitz-border);
+  --cm-border-light: var(--socblitz-border);
+  --cm-border-strong: var(--socblitz-border-strong);
+  --cm-primary: var(--socblitz-accent);
+  --cm-primary-light: var(--socblitz-accent-strong);
+  --cm-primary-dark: #1f5fd6;
+  --cm-primary-glow: var(--socblitz-accent-glow);
+  --cm-on-primary: #ffffff;
+  --cm-info: var(--socblitz-accent);
+  --cm-info-glow: var(--socblitz-accent-soft);
+  --cm-text: var(--socblitz-text);
+  --cm-text-secondary: var(--socblitz-text-dim);
+  --cm-text-muted: #6f7388;
+  --cm-text-inverse: #14151a;
+  --cm-shadow: none;
+  --cm-shadow-hover: var(--socblitz-shadow);
+  --cm-glass-bg: var(--socblitz-surface);
+  --cm-glass-border: var(--socblitz-border);
+  --cm-glass-blur: none;
+  --cm-selected-bg: var(--socblitz-accent-soft);
+  --cm-selected-text: var(--socblitz-text);
+  --cm-code-bg: var(--socblitz-bg);
+  --cm-overlay: rgba(255, 255, 255, 0.05);
+  --cm-tint-blue-bg: var(--socblitz-accent-soft);
+  --cm-tint-blue-fg: var(--socblitz-accent);
+  --cm-tint-blue-border: var(--socblitz-accent-glow);
+}
+/* The plugin's menu is an EuiTabs row inside .caseManagement__navBar.
+   The plugin's own `.caseManagement__navBar .euiTab.euiTab-isSelected`
+   (specificity 0,3,0) beats the generic `.euiTab-isSelected` pill above,
+   so the active tab keeps the plugin's translucent --cm-selected-bg — but
+   the generic `.euiTab-isSelected .euiTab__content { color: #14151a }`
+   still reaches the label span, which the plugin never colours. Result:
+   near-black text on a dark tab, i.e. an invisible active menu label.
+   Give this nav the same blue pill as every other tab bar; the leading
+   `html` out-ranks the plugin's rule regardless of stylesheet order. */
+html .caseManagement__navBar .euiTab.euiTab-isSelected {
+  background: var(--socblitz-accent) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+html .caseManagement__navBar .euiTab.euiTab-isSelected .euiTab__content {
+  color: #ffffff !important;
+}
+html .caseManagement__navBar .euiTab:not(.euiTab-isSelected),
+html .caseManagement__navBar .euiTab:not(.euiTab-isSelected) .euiTab__content {
+  color: var(--socblitz-text-dim) !important;
+}
+html .caseManagement__navBar .euiTab:hover:not(.euiTab-isSelected),
+html .caseManagement__navBar .euiTab:hover:not(.euiTab-isSelected) .euiTab__content {
+  color: var(--socblitz-text) !important;
+}
+/* The nav bar already draws the panel; don't draw a second pill inside it. */
+html .caseManagement__navBar .euiTabs {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+}
+.caseManagement__metrics__card--total {
+  background: linear-gradient(135deg, var(--socblitz-accent), #1f5fd6) !important;
+  border-color: var(--socblitz-accent-glow) !important;
+}

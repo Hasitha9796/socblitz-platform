@@ -1,0 +1,5 @@
+# CDB list: one "ip:" or "cidr:" per line (the value after the colon is unused).
+# SSH auth failures from these sources are suppressed (rule 100013) and do not
+# count toward the brute-force correlation. Add your vulnerability scanner,
+# jump host and monitoring IPs. Recompiled automatically on manager restart.
+127.0.0.1:

@@ -1,0 +1,35 @@
+# Autonomous systems that are VPN providers, bullet-proof hosters or big
+# datacenters. Interactive logins (SSH/RDP/VPN/cloud console) from these are
+# either a person on a VPN, a bot, or a compromised server - rule 100614.
+# key = AS number (as GeoLite2-ASN reports it), value = free text.
+# Extend from https://bgp.he.net or the as.organization.name of your own alerts.
+9009:M247 (NordVPN/ExpressVPN/PIA exits)
+136787:TEFINCOM (NordVPN)
+212238:Datacamp / CDN77 (NordVPN, Surfshark exits)
+60068:Datacamp
+51852:Private Layer (ProtonVPN)
+209103:Proton AG
+49453:Global Layer B.V.
+202425:IP Volume
+49981:WorldStream
+62240:Clouvider
+16276:OVH
+24940:Hetzner
+14061:DigitalOcean
+20473:Vultr / Choopa
+63949:Akamai Connected Cloud (Linode)
+51167:Contabo
+12876:Scaleway / Online.net
+16509:Amazon AWS
+14618:Amazon AWS
+8075:Microsoft Azure
+396982:Google Cloud
+15169:Google
+45102:Alibaba Cloud
+132203:Tencent Cloud
+174:Cogent (transit - noisy, remove if it fires on real users)
+211252:Delis LLC
+57523:Chang Way Technologies
+44477:Stark Industries Solutions
+202422:G-Core Labs
+200019:AlexHost

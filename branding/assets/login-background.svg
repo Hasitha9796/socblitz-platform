@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1119px" height="539px" viewBox="0 0 1119 539" style="enable-background:new 0 0 1119 539;" xml:space="preserve">
+  <defs>
+    <linearGradient id="bgBase" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141414"/>
+      <stop offset="55%" stop-color="#10162a"/>
+      <stop offset="100%" stop-color="#0b1a3d"/>
+    </linearGradient>
+
+    <radialGradient id="glowMain" cx="82%" cy="78%" r="65%">
+      <stop offset="0%" stop-color="#1F6BFF" stop-opacity="0.35"/>
+      <stop offset="45%" stop-color="#2F7BFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#2F7BFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="glowSoft" cx="10%" cy="12%" r="45%">
+      <stop offset="0%" stop-color="#4C8DFF" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#4C8DFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="sweepLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2F7BFF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#1F6BFF" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#2F7BFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1119" height="539" fill="url(#bgBase)"/>
+  <rect x="0" y="0" width="1119" height="539" fill="url(#glowMain)"/>
+  <rect x="0" y="0" width="1119" height="539" fill="url(#glowSoft)"/>
+
+  <!-- Faint diagonal accent lines echoing the mark's swoosh -->
+  <g stroke="url(#sweepLine)" stroke-width="1.5" opacity="0.5">
+    <line x1="-50" y1="120" x2="1169" y2="70"/>
+    <line x1="-50" y1="220" x2="1169" y2="170"/>
+    <line x1="-50" y1="320" x2="1169" y2="270"/>
+  </g>
+
+  <!-- Oversized watermark shield, matching the mark's silhouette, barely visible -->
+  <g transform="translate(760,120) scale(6.4)" opacity="0.055">
+    <path d="M15 2
+             C 11 2 8 5 8 9
+             L 8 11
+             C 5 11 3 13 3 16
+             L 3 34
+             C 3 44 15 50 15 50
+             C 15 50 27 44 27 34
+             L 27 16
+             C 27 13 25 11 22 11
+             L 22 9
+             C 22 5 19 2 15 2 Z"
+          fill="none" stroke="#FDFDFD" stroke-width="1.1"/>
+    <path d="M8 11 C 8 5 22 5 22 11" fill="none" stroke="#FDFDFD" stroke-width="1.1"/>
+  </g>
+
+  <!-- Small scattered nodes for a subtle security/network feel -->
+  <g fill="#1F6BFF" opacity="0.4">
+    <circle cx="120" cy="90" r="2"/>
+    <circle cx="260" cy="150" r="1.6"/>
+    <circle cx="180" cy="230" r="1.6"/>
+    <circle cx="940" cy="420" r="2"/>
+    <circle cx="1020" cy="360" r="1.6"/>
+    <circle cx="860" cy="470" r="1.6"/>
+  </g>
+</svg>

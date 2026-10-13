@@ -1,0 +1,23 @@
+{
+  "name": "socblitz-agents",
+  "version": "1.1.5",
+  "description": "SocBlitz Agents \u2014 enrolled endpoints, guided SocBlitz Agent deployment, agent group configuration, and RMM-style endpoint management: remote shell, file browser, task/service manager, inventory, resource monitoring with Wazuh alerts, script library and scheduled jobs.",
+  "license": "Apache-2.0",
+  "main": "target/server/index.js",
+  "opensearchDashboards": {
+    "version": "2.19.5",
+    "templateVersion": "1.0.0"
+  },
+  "scripts": {
+    "build": "yarn plugin-helpers build",
+    "plugin-helpers": "node ../../scripts/plugin_helpers",
+    "osd": "node ../../scripts/osd"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  },
+  "devDependencies": {},
+  "peerDependencies": {
+    "@osd/config-schema": "*"
+  }
+}

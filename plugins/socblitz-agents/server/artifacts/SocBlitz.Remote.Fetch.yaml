@@ -1,0 +1,16 @@
+name: SocBlitz.Remote.Fetch
+author: SocBlitz
+description: |
+  Uploads one file from the endpoint to the server so the SocBlitz Agents file
+  browser can offer it for download.
+
+parameters:
+  - name: Path
+    default: ""
+
+sources:
+  - query: |
+      SELECT OSPath AS Path, Size,
+             upload(file=OSPath, accessor="file") AS Upload
+      FROM stat(filename=Path, accessor="file")
+      WHERE NOT Mode.IsDir

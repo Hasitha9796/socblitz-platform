@@ -1,0 +1,14 @@
+{
+  "id": "socblitzAgents",
+  "version": "1.1.5",
+  "opensearchDashboardsVersion": "2.19.5",
+  "server": true,
+  "ui": true,
+  "requiredPlugins": [
+    "navigation"
+  ],
+  "optionalPlugins": [
+    "socblitzForensics"
+  ],
+  "requiredBundles": []
+}

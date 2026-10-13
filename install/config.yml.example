@@ -1,0 +1,13 @@
+# Example config.yml for `wazuh-install.sh --generate-config-file`
+# Adjust names/IPs to your real hosts. Node "name" values are what you pass
+# to --wazuh-indexer / --wazuh-server / --wazuh-dashboard on each host.
+nodes:
+  indexer:
+    - name: node-1
+      ip: "10.0.0.10"
+  server:
+    - name: wazuh-1
+      ip: "10.0.0.11"
+  dashboard:
+    - name: dashboard
+      ip: "10.0.0.12"

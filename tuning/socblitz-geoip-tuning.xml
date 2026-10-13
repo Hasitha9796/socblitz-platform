@@ -1,0 +1,266 @@
+<!--
+  SocBlitz GeoIP rules (Wazuh 4.x)  -  IDs 100600-100699
+
+  Wazuh 4.x adds GeoLocation only in the indexer ingest pipeline, after the
+  rules have run, so stock rules cannot reason about countries. The
+  custom-geoip integration (tuning/geoip/) re-injects every alert that carries
+  a public IP as a second event with "integration": "geoip" plus ECS-style
+  geo.* / as.* objects (same field names Wazuh 5 produces), the original
+  rule under source.rule.*, a classification (source.kind = login_success |
+  login_failure | other, source.channel = windows|ssh|vpn|cloud|web|network)
+  and computed flags in geo.flags:
+      privileged        account matches the privileged-users regex
+      hosting           ASN organisation looks like a datacenter / VPN provider
+      new_country_user  first login of this account from this country (90 d)
+      new_asn_user      first login of this account from this ASN
+      new_country_org   no account has ever logged in from this country
+      impossible_travel >= 500 km from the previous login at >= 900 km/h
+                        (details in geo.travel.km / hours / speed_kmh / from_country)
+
+  Policy lists (CDB, key:comment per line):
+      etc/lists/socblitz-geo-allowed-countries   where users are expected to log in from
+      etc/lists/socblitz-geo-blocked-countries   high-risk / sanctioned / never-expected
+      etc/lists/socblitz-geo-anonymizer-asn      VPN / hosting ASNs (key = AS number)
+
+  Tree (analysisd alerts only the deepest match, and among siblings checks
+  the HIGHEST LEVEL FIRST, stopping at the first match - so a login from a
+  blocked country with impossible travel yields one alert, the higher one).
+  if_matched_sid only sees events whose FINAL rule is that sid, so every leaf
+  carries its class group (geoip_login / geoip_login_failed / geoip_activity)
+  and the frequency rules correlate with if_matched_group instead:
+
+    100600 root
+    +- 100601 other activity (IDS/WAF/firewall...)      100640-100649
+    +- 100602 successful login                          100610-100629, 100650-100659
+    +- 100603 failed login                              100630-100639
+-->
+<group name="geoip,">
+
+  <rule id="100600" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="integration">geoip</field>
+    <description>GeoIP enrichment messages.</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Base classification (level 3 so data.geo.* is indexed) =====
+       Deliberately NOT tagged authentication_success/failed: those groups are
+       in the integratord filter and would feed every enriched alert straight
+       back into the script (harmless - it skips them - but a wasted fork). -->
+
+  <rule id="100601" level="3">
+    <if_sid>100600</if_sid>
+    <field name="source.kind">^other$</field>
+    <field name="geo.country_iso_code">\.+</field>
+    <description>GeoIP: $(source.rule.description) - $(srcip) is in $(geo.country_name) (AS$(as.number) $(as.organization.name))</description>
+    <group>geoip_activity,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100602" level="3">
+    <if_sid>100600</if_sid>
+    <field name="source.kind">^login_success$</field>
+    <field name="geo.country_iso_code">\.+</field>
+    <description>GeoIP: $(source.channel) login for $(dstuser) from $(srcip) in $(geo.country_name), $(geo.city_name) (AS$(as.number) $(as.organization.name))</description>
+    <group>geoip_login,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100603" level="3">
+    <if_sid>100600</if_sid>
+    <field name="source.kind">^login_failure$</field>
+    <field name="geo.country_iso_code">\.+</field>
+    <description>GeoIP: failed $(source.channel) login for $(dstuser) from $(srcip) in $(geo.country_name), $(geo.city_name) (AS$(as.number) $(as.organization.name))</description>
+    <group>geoip_login_failed,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Successful logins: country policy ===== -->
+
+  <rule id="100612" level="13">
+    <if_sid>100602</if_sid>
+    <field name="geo.flags">privileged</field>
+    <list field="geo.country_iso_code" lookup="not_match_key">etc/lists/socblitz-geo-allowed-countries</list>
+    <description>GeoIP: PRIVILEGED account $(dstuser) logged in via $(source.channel) from $(srcip) in $(geo.country_name) - outside the allowed countries</description>
+    <mitre><id>T1078</id><id>T1021</id></mitre>
+    <group>geoip_login,geoip_policy,pci_dss_10.2.5,pci_dss_10.2.2,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AC.7,nist_800_53_AC.6,tsc_CC6.1,tsc_CC6.8,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100611" level="12">
+    <if_sid>100602</if_sid>
+    <list field="geo.country_iso_code" lookup="match_key">etc/lists/socblitz-geo-blocked-countries</list>
+    <description>GeoIP: $(source.channel) login for $(dstuser) from $(srcip) in BLOCKED country $(geo.country_name)</description>
+    <mitre><id>T1078</id></mitre>
+    <group>geoip_login,geoip_policy,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100620" level="12">
+    <if_sid>100602</if_sid>
+    <field name="geo.flags">impossible_travel</field>
+    <description>GeoIP: impossible travel - $(dstuser) logged in from $(geo.country_name) ($(srcip)) $(geo.travel.km) km from the previous login in $(geo.travel.from_country) $(geo.travel.hours) h earlier ($(geo.travel.speed_kmh) km/h)</description>
+    <mitre><id>T1078</id><id>T1550</id></mitre>
+    <group>geoip_login,geoip_travel,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100617" level="10">
+    <if_sid>100602</if_sid>
+    <field name="geo.flags">new_country_org</field>
+    <description>GeoIP: first login EVER from $(geo.country_name) for this organisation - $(dstuser) via $(source.channel) from $(srcip)</description>
+    <mitre><id>T1078</id></mitre>
+    <group>geoip_login,geoip_baseline,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100610" level="10">
+    <if_sid>100602</if_sid>
+    <list field="geo.country_iso_code" lookup="not_match_key">etc/lists/socblitz-geo-allowed-countries</list>
+    <description>GeoIP: $(source.channel) login for $(dstuser) from $(srcip) in $(geo.country_name) - outside the allowed countries</description>
+    <mitre><id>T1078</id></mitre>
+    <group>geoip_login,geoip_policy,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Successful logins: anonymisers / datacenters ===== -->
+
+  <rule id="100614" level="9">
+    <if_sid>100602</if_sid>
+    <list field="as.number" lookup="match_key">etc/lists/socblitz-geo-anonymizer-asn</list>
+    <description>GeoIP: $(source.channel) login for $(dstuser) from a VPN/hosting network - AS$(as.number) $(as.organization.name), $(srcip) in $(geo.country_name)</description>
+    <mitre><id>T1078</id><id>T1090.003</id></mitre>
+    <group>geoip_login,geoip_anonymizer,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100613" level="9">
+    <if_sid>100602</if_sid>
+    <field name="geo.flags">hosting</field>
+    <description>GeoIP: $(source.channel) login for $(dstuser) from a datacenter/VPN address - AS$(as.number) $(as.organization.name), $(srcip) in $(geo.country_name)</description>
+    <mitre><id>T1078</id><id>T1090.003</id></mitre>
+    <group>geoip_login,geoip_anonymizer,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Successful logins: account baseline ===== -->
+
+  <rule id="100615" level="8">
+    <if_sid>100602</if_sid>
+    <field name="geo.flags">new_country_user</field>
+    <description>GeoIP: $(dstuser) logged in from $(geo.country_name) for the first time - via $(source.channel) from $(srcip), $(geo.city_name)</description>
+    <mitre><id>T1078</id></mitre>
+    <group>geoip_login,geoip_baseline,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100616" level="6">
+    <if_sid>100602</if_sid>
+    <field name="geo.flags">new_asn_user</field>
+    <description>GeoIP: $(dstuser) logged in from a new network - AS$(as.number) $(as.organization.name), $(srcip) in $(geo.country_name)</description>
+    <group>geoip_login,geoip_baseline,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Failed login / other activity: country policy ===== -->
+
+  <rule id="100630" level="7">
+    <if_sid>100603</if_sid>
+    <list field="geo.country_iso_code" lookup="match_key">etc/lists/socblitz-geo-blocked-countries</list>
+    <description>GeoIP: failed $(source.channel) login for $(dstuser) from $(srcip) in BLOCKED country $(geo.country_name)</description>
+    <mitre><id>T1110</id></mitre>
+    <group>geoip_login_failed,geoip_policy,pci_dss_10.2.4,pci_dss_10.2.5,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100640" level="8">
+    <if_sid>100601</if_sid>
+    <list field="geo.country_iso_code" lookup="match_key">etc/lists/socblitz-geo-blocked-countries</list>
+    <description>GeoIP: activity from BLOCKED country $(geo.country_name) ($(srcip), AS$(as.number) $(as.organization.name)) - $(source.rule.description)</description>
+    <group>geoip_activity,geoip_policy,pci_dss_11.4,gdpr_IV_35.7.d,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Correlation =====
+       Defined LAST on purpose: analysisd wires if_matched_group into the
+       leaf rules that are already loaded when it reads the correlation rule,
+       so these must come after every leaf they need. global_frequency counts
+       events from all agents (default is per agent). -->
+  <!-- Failures from many different IPs in one country: distributed brute
+       force / password spraying that per-IP thresholds never reach. -->
+
+  <rule id="100631" level="10" frequency="10" timeframe="300">
+    <if_matched_group>geoip_login_failed</if_matched_group>
+    <same_field>geo.country_iso_code</same_field>
+    <different_srcip/>
+    <global_frequency />
+    <description>GeoIP: distributed brute force from $(geo.country_name) - 10+ failed $(source.channel) logins from different IPs in 5 min</description>
+    <mitre><id>T1110.003</id><id>T1110.004</id></mitre>
+    <group>geoip_login_failed,geoip_bruteforce,brute_force,pci_dss_10.2.4,pci_dss_10.2.5,pci_dss_11.4,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- A privileged account hammered from outside the allowed countries. -->
+
+  <rule id="100632" level="9" frequency="5" timeframe="600">
+    <if_matched_group>geoip_login_failed</if_matched_group>
+    <same_user/>
+    <field name="geo.flags">privileged</field>
+    <list field="geo.country_iso_code" lookup="not_match_key">etc/lists/socblitz-geo-allowed-countries</list>
+    <global_frequency />
+    <description>GeoIP: privileged account $(dstuser) targeted from $(geo.country_name) - 5+ failed $(source.channel) logins in 10 min ($(srcip))</description>
+    <mitre><id>T1110</id></mitre>
+    <group>geoip_login_failed,geoip_bruteforce,brute_force,pci_dss_10.2.4,pci_dss_10.2.5,pci_dss_11.4,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- Coordinated scanning or attacks from one country across many IPs. -->
+
+  <rule id="100641" level="10" frequency="20" timeframe="600">
+    <if_matched_group>geoip_activity</if_matched_group>
+    <same_field>geo.country_iso_code</same_field>
+    <different_srcip/>
+    <field name="source.channel" type="pcre2">^(network|web)$</field>
+    <global_frequency />
+    <description>GeoIP: coordinated $(source.channel) activity from $(geo.country_name) - 20+ alerts from different IPs in 10 min (last: $(source.rule.description))</description>
+    <mitre><id>T1595</id><id>T1046</id></mitre>
+    <group>geoip_activity,geoip_recon,recon,pci_dss_11.4,gdpr_IV_35.7.d,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- Successful login preceded by failures from the same IP. -->
+
+  <rule id="100652" level="14" frequency="3" timeframe="900">
+    <if_sid>100612</if_sid>
+    <if_matched_group>geoip_login_failed</if_matched_group>
+    <same_srcip/>
+    <global_frequency />
+    <description>GeoIP: brute force SUCCEEDED on privileged account $(dstuser) from $(srcip) in $(geo.country_name) (outside allowed countries)</description>
+    <mitre><id>T1110</id><id>T1078</id></mitre>
+    <group>geoip_login,geoip_compromise,brute_force,pci_dss_10.2.4,pci_dss_10.2.5,pci_dss_11.4,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100650" level="13" frequency="3" timeframe="900">
+    <if_sid>100611</if_sid>
+    <if_matched_group>geoip_login_failed</if_matched_group>
+    <same_srcip/>
+    <global_frequency />
+    <description>GeoIP: brute force SUCCEEDED - $(srcip) in BLOCKED country $(geo.country_name) logged in as $(dstuser) after repeated failures</description>
+    <mitre><id>T1110</id><id>T1078</id></mitre>
+    <group>geoip_login,geoip_compromise,brute_force,pci_dss_10.2.4,pci_dss_10.2.5,pci_dss_11.4,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100651" level="12" frequency="5" timeframe="900">
+    <if_sid>100610</if_sid>
+    <if_matched_group>geoip_login_failed</if_matched_group>
+    <same_srcip/>
+    <global_frequency />
+    <description>GeoIP: brute force SUCCEEDED - $(srcip) in $(geo.country_name) (outside allowed countries) logged in as $(dstuser) after repeated failures</description>
+    <mitre><id>T1110</id><id>T1078</id></mitre>
+    <group>geoip_login,geoip_compromise,brute_force,pci_dss_10.2.4,pci_dss_10.2.5,pci_dss_11.4,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+</group>

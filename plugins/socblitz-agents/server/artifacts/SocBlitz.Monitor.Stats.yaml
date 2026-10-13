@@ -1,0 +1,123 @@
+name: SocBlitz.Monitor.Stats
+author: SocBlitz
+description: |
+  Host resource sample — system-wide CPU %, memory, per-volume disk usage
+  and uptime — emitted every `Frequency` seconds by every endpoint once
+  the SocBlitz Agents "Monitoring" feature is enabled (it registers this as a
+  client event artifact). The same columns are produced on Windows, Linux
+  and macOS.
+
+  Generic.Client.Stats only reports the Velociraptor process itself; this
+  one reports the host.
+
+type: CLIENT_EVENT
+
+implied_permissions:
+  - EXECVE
+
+parameters:
+  - name: Frequency
+    type: int
+    default: "60"
+    description: Seconds between samples.
+
+sources:
+  - precondition: SELECT OS FROM info() WHERE OS = "linux"
+    query: |
+      -- Lazy LETs (=) are re-evaluated each time they are referenced, so
+      -- every clock tick below reads fresh values.
+      LET Up = SELECT Uptime FROM info()
+      LET CpuLine = SELECT int(int=user) + int(int=nice) + int(int=system) + int(int=irq) + int(int=softirq) + int(int=steal) AS Busy,
+                           int(int=idle) + int(int=iowait) AS Idle
+        FROM parse_records_with_regex(file="/proc/stat",
+          regex="(?m)^cpu\\s+(?P<user>\\d+)\\s+(?P<nice>\\d+)\\s+(?P<system>\\d+)\\s+(?P<idle>\\d+)\\s+(?P<iowait>\\d+)\\s+(?P<irq>\\d+)\\s+(?P<softirq>\\d+)\\s+(?P<steal>\\d+)")
+      LET MemQ = SELECT int(int=R.Total) * 1024 AS Total,
+                        (int(int=R.Total) - int(int=R.Avail)) * 1024 AS Used
+        FROM foreach(row={
+          SELECT parse_string_with_regex(string=read_file(filename="/proc/meminfo"),
+                   regex=["MemTotal:\\s+(?P<Total>\\d+)", "MemAvailable:\\s+(?P<Avail>\\d+)"]) AS R
+          FROM scope()
+        })
+      LET Disks = SELECT Mount, Total, Used, UsedPercent FROM foreach(row={
+          SELECT Stdout FROM execve(argv=["df", "-kP", "-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs", "-x", "overlay", "-x", "efivarfs"], length=1000000)
+        }, query={
+          SELECT Mount, int(int=Blocks) * 1024 AS Total, int(int=Used) * 1024 AS Used, int(int=Pct) AS UsedPercent
+          FROM parse_records_with_regex(accessor="data", file=Stdout,
+             regex="(?m)^(?P<Fs>\\S+)\\s+(?P<Blocks>\\d+)\\s+(?P<Used>\\d+)\\s+(?P<Avail>\\d+)\\s+(?P<Pct>\\d+)%\\s+(?P<Mount>.+)$")
+          WHERE int(int=Blocks) > 0
+        })
+      LET Samples = SELECT * FROM foreach(row={ SELECT UnixNano FROM clock(period=Frequency) },
+        query={
+          SELECT UnixNano / 1000000000 AS Timestamp,
+                 Busy AS _Busy, Busy + Idle AS _Total,
+                 Total AS MemTotal, Used AS MemUsed,
+                 Disks, Up[0].Uptime AS Uptime
+          FROM foreach(row=CpuLine, query={ SELECT Busy, Idle, Total, Used FROM MemQ })
+        })
+      SELECT Timestamp,
+             int(int=rate(x=_Busy, y=_Total) * 100) AS CPUPercent,
+             MemTotal, MemUsed,
+             int(int=MemUsed / MemTotal * 100) AS MemUsedPercent,
+             Disks, Uptime
+      FROM Samples
+      WHERE CPUPercent >= 0
+
+  - precondition: SELECT OS FROM info() WHERE OS = "windows"
+    query: |
+      LET Up = SELECT Uptime FROM info()
+      LET Disks = SELECT DeviceID AS Mount, int(int=Size) AS Total,
+                         int(int=Size) - int(int=FreeSpace) AS Used,
+                         int(int=(int(int=Size) - int(int=FreeSpace)) / int(int=Size) * 100) AS UsedPercent
+        FROM wmi(query="SELECT DeviceID, Size, FreeSpace FROM Win32_LogicalDisk WHERE DriveType = 3")
+        WHERE int(int=Size) > 0
+      LET CpuQ = SELECT int(int=PercentProcessorTime) AS CpuP
+        FROM wmi(query="SELECT PercentProcessorTime FROM Win32_PerfFormattedData_PerfOS_Processor WHERE Name = '_Total'")
+      LET MemQ = SELECT int(int=TotalVisibleMemorySize) * 1024 AS Total,
+                        (int(int=TotalVisibleMemorySize) - int(int=FreePhysicalMemory)) * 1024 AS Used
+        FROM wmi(query="SELECT FreePhysicalMemory, TotalVisibleMemorySize FROM Win32_OperatingSystem")
+      SELECT * FROM foreach(row={ SELECT UnixNano FROM clock(period=Frequency) },
+        query={
+          SELECT UnixNano / 1000000000 AS Timestamp,
+                 CpuP AS CPUPercent,
+                 Total AS MemTotal, Used AS MemUsed,
+                 int(int=Used / Total * 100) AS MemUsedPercent,
+                 Disks, Up[0].Uptime AS Uptime
+          FROM foreach(row=CpuQ, query={ SELECT CpuP, Total, Used FROM MemQ })
+        })
+
+  - precondition: SELECT OS FROM info() WHERE OS = "darwin"
+    query: |
+      LET Up = SELECT Uptime FROM info()
+      LET Disks = SELECT Mount, Total, Used, UsedPercent FROM foreach(row={
+          SELECT Stdout FROM execve(argv=["df", "-kP"], length=1000000)
+        }, query={
+          SELECT Mount, int(int=Blocks) * 1024 AS Total, int(int=Used) * 1024 AS Used, int(int=Pct) AS UsedPercent
+          FROM parse_records_with_regex(accessor="data", file=Stdout,
+             regex="(?m)^(?P<Fs>/dev/\\S+)\\s+(?P<Blocks>\\d+)\\s+(?P<Used>\\d+)\\s+(?P<Avail>\\d+)\\s+(?P<Pct>\\d+)%\\s+(?P<Mount>.+)$")
+          WHERE int(int=Blocks) > 0
+        })
+      -- top prints "CPU usage: 3.55% user, 7.11% sys, 89.33% idle"; the second
+      -- sample is the real one (the first is since boot).
+      LET CpuQ = SELECT 100 - int(int=parse_string_with_regex(string=Stdout, regex="(?P<Idle>\\d+)(?:\\.\\d+)?% idle").Idle) AS CpuP
+        FROM execve(argv=["/bin/sh", "-c", "top -l 2 -n 0 -s 1 | grep 'CPU usage' | tail -1"], length=10000)
+      LET MemQ = SELECT int(int=Stdout) AS Total FROM execve(argv=["sysctl", "-n", "hw.memsize"], length=1000)
+      LET VmQ = SELECT (get(item=P, member="Pages active") + get(item=P, member="Pages wired down") + get(item=P, member="Pages occupied by compressor")) * PS AS Used
+        FROM foreach(row={ SELECT Stdout FROM execve(argv=["vm_stat"], length=100000) },
+          query={
+            SELECT to_dict(item={
+                     SELECT Key AS _key, int(int=V) AS _value
+                     FROM parse_records_with_regex(accessor="data", file=Stdout,
+                        regex="(?m)^(?P<Key>Pages active|Pages wired down|Pages occupied by compressor):\\s+(?P<V>\\d+)")
+                   }) AS P,
+                   int(int=parse_string_with_regex(string=Stdout, regex="page size of (?P<PS>\\d+)").PS) || 4096 AS PS
+            FROM scope()
+          })
+      SELECT * FROM foreach(row={ SELECT UnixNano FROM clock(period=Frequency) },
+        query={
+          SELECT UnixNano / 1000000000 AS Timestamp,
+                 CpuP AS CPUPercent,
+                 Total AS MemTotal, Used AS MemUsed,
+                 int(int=Used / Total * 100) AS MemUsedPercent,
+                 Disks, Up[0].Uptime AS Uptime
+          FROM foreach(row=CpuQ, query={ SELECT CpuP, Total, Used FROM foreach(row=MemQ, query={ SELECT Total, Used FROM VmQ }) })
+        })

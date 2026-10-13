@@ -1,0 +1,522 @@
+<!--
+  SocBlitz Windows detection tuning. IDs 100100-100199 are reserved for
+  this file; stock rules are re-levelled with overwrite="yes".
+
+  Read tuning/README.md ("Windows") for the reasoning. In one line: Wazuh's
+  Windows rules alert once per event at the event's own severity; this file
+  (A) pushes bookkeeping events (logoff, machine-account logons, service
+  tickets, generic app errors, USB plugs, NTLM share access, cmd.exe from
+  explorer, common PowerShell cmdlets) down to telemetry levels, (B)
+  classifies 4624 by logon type and account class, (C) correlates failures
+  over an hour into brute-force / spraying / lockout-storm / success-after-
+  failure alerts, (D) adds specific high-value children (Kerberoasting,
+  external RDP, log clearing, security service disabled, suspicious service
+  or task, malicious PowerShell shapes), and (E) suppresses trusted sources.
+
+  Design note: an event goes into EITHER the if_matched_sid list OR the
+  if_matched_group lists (analysisd.c). The 4625/4771 rules (60122/60131)
+  have no sid watchers, so the group-based counters here work - do NOT add an
+  if_matched_sid on 60122 or 60131, it would silently kill them and stock
+  60204. Lockouts (60115) are watched by sid on purpose; nothing else does.
+
+  Overwrite rules must restate the whole rule (overwrite replaces the
+  conditions too): section A is generated verbatim from the stock files.
+
+  Tested against the live engine with tuning/test/inject-winevt.py - wazuh-
+  logtest cannot decode eventchannel input (it bypasses DecodeWinevt).
+-->
+
+<group name="socblitz,windows,">
+
+  <!-- ===== A. Level overwrites: stock rule copied verbatim (overwrite replaces the
+       whole rule, conditions included), only the level changes. ===== -->
+
+  <!-- 60137 (from 0580-win-security_rules.xml): 4634/4647 logoff - session bookkeeping, one per logon; never a triage item -->
+  <rule id="60137" level="2" overwrite="yes">
+    <if_sid>60103</if_sid>
+    <field name="win.system.eventID">^538$|^551$|^4634$|^4647$</field>
+    <description>Windows User Logoff</description>
+    <options>no_full_log</options>
+    <group>pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- 60011 (from 0575-win-base_rules.xml): generic ERROR-severity event in any channel - app/driver errors are ops telemetry -->
+  <rule id="60011" level="3" overwrite="yes">
+    <if_sid>60000</if_sid>
+    <field name="win.system.severityValue">^ERROR$</field>
+    <options>no_full_log</options>
+    <description>Windows error event.</description>
+    <group>gdpr_IV_35.7.d,gpg13_4.3,system_error,</group>
+  </rule>
+
+  <!-- 60014 (from 0575-win-base_rules.xml): 8 generic errors in a window is a crashing app, not an incident -->
+  <rule id="60014" level="7" frequency="8" timeframe="240" overwrite="yes">
+    <if_matched_sid>60011</if_matched_sid>
+    <options>no_full_log</options>
+    <description>Multiple Windows error events.</description>
+  </rule>
+
+  <!-- 60012 (from 0575-win-base_rules.xml): generic CRITICAL-severity event (Kernel-Power 41 etc.) - ops, not security -->
+  <rule id="60012" level="8" overwrite="yes">
+    <if_sid>60000</if_sid>
+    <field name="win.system.severityValue">^CRITICAL$</field>
+    <options>no_full_log</options>
+    <description>Windows critical event.</description>
+    <group>gdpr_IV_35.7.d,gpg13_4.3,system_error,</group>
+  </rule>
+
+  <!-- 60015 (from 0575-win-base_rules.xml): multiple criticals - keep visible, below the 12+ page-someone tier -->
+  <rule id="60015" level="10" frequency="4" timeframe="240" overwrite="yes">
+    <if_matched_sid>60012</if_matched_sid>
+    <options>no_full_log</options>
+    <description>Multiple Windows critical events.</description>
+  </rule>
+
+  <!-- 60206 (from 0580-win-security_rules.xml): multiple Security-channel ERROR events -->
+  <rule id="60206" level="7" frequency="8" timeframe="240" overwrite="yes">
+    <if_matched_sid>60102</if_matched_sid>
+    <description>Multiple Windows error Security events</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- 60207 (from 0580-win-security_rules.xml): multiple Security-channel WARNING events -->
+  <rule id="60207" level="6" frequency="8" timeframe="120" overwrite="yes">
+    <if_matched_sid>60101</if_matched_sid>
+    <description>Multiple Windows warning Security events </description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- 61102 (from 0590-win-system_rules.xml): System-channel ERROR event -->
+  <rule id="61102" level="3" overwrite="yes">
+    <if_sid>60002</if_sid>
+    <field name="win.system.severityValue">^ERROR$</field>
+    <description>Windows System error event</description>
+    <options>no_full_log</options>
+    <group>system_error,gpg13_4.3,gdpr_IV_35.7.d,</group>
+  </rule>
+
+  <!-- 61110 (from 0590-win-system_rules.xml): multiple System-channel errors -->
+  <rule id="61110" level="7" frequency="8" timeframe="240" overwrite="yes">
+    <if_matched_sid>61102</if_matched_sid>
+    <description>Multiple System error events</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- 61111 (from 0590-win-system_rules.xml): multiple System-channel warnings -->
+  <rule id="61111" level="6" frequency="8" timeframe="120" overwrite="yes">
+    <if_matched_sid>61101</if_matched_sid>
+    <description>Multiple System warning events</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- 61104 (from 0590-win-system_rules.xml): 7040 service start type changed - BITS/WinDefend/TrustedInstaller flip constantly; child 100115 catches the ones that matter -->
+  <rule id="61104" level="2" overwrite="yes">
+    <if_sid>61100</if_sid>
+    <field name="win.system.eventID">^7040$</field>
+    <group>policy_changed,pci_dss_10.6,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+    <description>Service startup type was changed</description>
+    <options>no_full_log</options>
+    <info type="text">This does not appear to be logged on Windows 2000</info>
+  </rule>
+
+  <!-- 60227 (from 0580-win-security_rules.xml): 6416 new external device - every USB stick on every laptop -->
+  <rule id="60227" level="5" overwrite="yes">
+    <if_sid>60103</if_sid>
+    <field name="win.system.eventID">^6416$</field>
+    <description>A new external device was recognized by the system</description>
+    <options>no_full_log</options>
+    <mitre>
+      <id>T1092</id>
+    </mitre>
+  </rule>
+
+  <!-- 60117 (from 0580-win-security_rules.xml): 1102 Security log cleared - this IS an incident (was 9) -->
+  <rule id="60117" level="12" overwrite="yes">
+    <if_sid>60100</if_sid>
+    <field name="win.system.eventID">^1102$</field>
+    <description>Windows audit log was cleared</description>
+    <options>no_full_log</options>
+    <group>logs_cleared,pci_dss_10.6.1,gpg13_10.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+    <mitre>
+      <id>T1070.004</id>
+    </mitre>
+  </rule>
+
+  <!-- 63103 (from 0610-win-ms_logs_rules.xml): 1102 audit log cleared - THIS is the rule that fires (60117 sits behind the level-0 Eventlog-provider branch and is never reached); an incident, not a level 5 -->
+  <rule id="63103" level="12" overwrite="yes">
+    <if_sid>63108</if_sid>
+    <field name="win.system.eventID">^1102$</field>
+    <description>The audit log was cleared</description>
+    <options>no_full_log</options>
+    <mitre>
+      <id>T1070</id>
+    </mitre>
+    <group>log_clearing_auditlog,gpg13_10.1,gdpr_II_5.1.f,gdpr_IV_30.1.g,</group>
+  </rule>
+
+  <!-- 63104 (from 0610-win-ms_logs_rules.xml): 104 System/other log cleared - same reasoning -->
+  <rule id="63104" level="12" overwrite="yes">
+    <if_sid>63100</if_sid>
+    <field name="win.system.eventID">^104$</field>
+    <description>A Windows log file was cleared</description>
+    <options>no_full_log</options>
+    <mitre>
+      <id>T1070</id>
+    </mitre>
+    <group>log_clearing,gpg13_10.1,gdpr_II_5.1.f,</group>
+  </rule>
+
+
+  <!-- 92652 (from 0840-win_event_channel.xml): NTLM network logon - every non-Kerberos share access on a file server -->
+  <rule id="92652" level="3" overwrite="yes">
+    <if_sid>92651</if_sid>
+    <field name="win.eventdata.authenticationPackageName" type="pcre2">NTLM</field>
+    <description>Successful Remote Logon Detected - User:$(win.eventdata.subjectDomainName)\$(win.eventdata.targetUserName) - NTLM authentication, possible pass-the-hash attack.</description>
+    <mitre>
+      <id>T1550.002</id>
+      <id>T1078.002</id>
+    </mitre>
+    <group>authentication_success,gdpr_IV_32.2,gpg13_7.1,gpg13_7.2,hipaa_164.312.b,nist_800_53_AC.7,nist_800_53_AU.14,pci_dss_10.2.5,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- 92657 (from 0840-win_event_channel.xml): NTLM network logon with workstation name - same -->
+  <rule id="92657" level="3" overwrite="yes">
+    <if_sid>92652</if_sid>
+    <field name="win.eventdata.workstationName" type="pcre2">.+</field>
+    <description>Successful Remote Logon Detected - User:$(win.eventdata.subjectDomainName)\$(win.eventdata.targetUserName) - NTLM authentication, possible pass-the-hash attack - Possible RDP connection. Verify that $(win.eventdata.workstationName) is allowed to perform RDP connections</description>
+    <mitre>
+      <id>T1550.002</id>
+      <id>T1078.002</id>
+      <id>T1021.001</id>
+    </mitre>
+    <group>authentication_success,pci_dss_10.2.5,gpg13_7.1,gpg13_7.2,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- 92052 (from 0800-sysmon_id_1.xml): cmd.exe started by explorer/cmd - a user opened a prompt -->
+  <rule id="92052" level="3" overwrite="yes">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.originalFileName" type="pcre2">(?i)cmd\.EXE</field>
+    <field name="win.eventdata.parentImage" type="pcre2" negate="yes">(?i)(explorer|cmd)\.EXE</field>
+    <options>no_full_log</options>
+    <description>Windows command prompt started by an abnormal process</description>
+    <mitre>
+      <id>T1059.003</id>
+    </mitre>
+  </rule>
+
+  <!-- 91809 (from 0915-win-powershell_rules.xml): FromBase64String - used by countless legitimate modules; child 100119 catches the malicious shapes -->
+  <rule id="91809" level="7" overwrite="yes">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)FromBase64String</field>
+    <options>no_full_log</options>
+    <description>Powershell script may be using Base64 decoding method</description>
+    <mitre>
+      <id>T1140</id>>
+    </mitre>
+  </rule>
+
+  <!-- 91822 (from 0915-win-powershell_rules.xml): Invoke-Command - daily admin tooling -->
+  <rule id="91822" level="6" overwrite="yes">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)Invoke-Command</field>
+    <options>no_full_log</options>
+    <description>Powershell script used "Invoke-command" cmdlet to execute sub script</description>
+    <mitre>
+      <id>T1059.001</id>
+    </mitre>
+  </rule>
+
+  <!-- 91823 (from 0915-win-powershell_rules.xml): Invoke-Command -ComputerName - remoting, keep visible not paged -->
+  <rule id="91823" level="10" overwrite="yes">
+    <if_sid>91822</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)(ComputerName|Cn)</field>
+    <options>no_full_log</options>
+    <description>Powershell script used "Invoke-command" cmdlet to execute code on remote computer</description>
+    <mitre>
+      <id>T1059.001</id>
+      <id>T1021.006</id>
+    </mitre>
+  </rule>
+
+  <!-- 91819 (from 0915-win-powershell_rules.xml): Get-ChildItem -->
+  <rule id="91819" level="2" overwrite="yes">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)ChildItem</field>
+    <options>no_full_log</options>
+    <description>Powershell script searching filesystem</description>
+    <mitre>
+      <id>T1083</id>
+    </mitre>
+  </rule>
+
+  <!-- 91820 (from 0915-win-powershell_rules.xml): Get-ChildItem -Recurse -->
+  <rule id="91820" level="3" overwrite="yes">
+    <if_sid>91819</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)recurse</field>
+    <options>no_full_log</options>
+    <description>Powershell script recursively collected files from a filesystem search</description>
+    <mitre>
+      <id>T1083</id>
+      <id>T1119</id>
+    </mitre>
+  </rule>
+
+  <!-- 91826 (from 0915-win-powershell_rules.xml): Copy-Item -->
+  <rule id="91826" level="2" overwrite="yes">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)Copy-Item</field>
+    <options>no_full_log</options>
+    <description>Powershell executed "Copy-Item"</description>
+    <mitre>
+      <id>T1560</id>
+    </mitre>
+  </rule>
+
+  <!-- 91842 (from 0915-win-powershell_rules.xml): Get-Item -Path -->
+  <rule id="91842" level="2" overwrite="yes">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)Get-Item \-Path</field>
+    <options>no_full_log</options>
+    <description>Powershell executed "Get-Item -Path". Script trying to see files in path</description>
+    <mitre>
+      <id>T1083</id>
+    </mitre>
+  </rule>
+
+  <!-- 91815 (from 0915-win-powershell_rules.xml): Get-Process -->
+  <rule id="91815" level="3" overwrite="yes">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)Get-Process</field>
+    <options>no_full_log</options>
+    <description>Powershell executing process discovery</description>
+    <mitre>
+      <id>T1057</id>
+    </mitre>
+  </rule>
+
+  <!-- 91816 (from 0915-win-powershell_rules.xml): $env: variable read -->
+  <rule id="91816" level="3" overwrite="yes">
+    <if_sid>91802</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)(\$env\:TEMP|\$env\:USERNAME|\$env\:COMPUTERNAME|\$env\:USERDOMAIN|\$PID)</field>
+    <options>no_full_log</options>
+    <description>Powershell script querying system environment variables</description>
+    <mitre>
+      <id>T1082</id>
+    </mitre>
+  </rule>
+
+  <!-- ===== B. 4624 logon success: decide by logon type and account class.
+
+       Evaluation order among a rule's children, as loaded (verified from the
+       analysisd debug tree, not from the insertion code): LEVEL-0 CHILDREN
+       FIRST, then the rest highest level first. Consequences:
+         - stock 92651 (level 0, "remote logon", any dotted IPv4 except
+           127.0.0.1) is tried before everything else under 60106 and
+           already silences most network logons that carry an address. The
+           detections below are therefore attached to 92651 as well, where
+           they sort ahead of 92652/92653.
+         - a level-0 "ignore" child pre-empts every detection for the same
+           event, so ignores that could hide a detection use level 1.
+       Every child keeps the authentication_success group so the "success
+       after brute force" rule still sees them. ===== -->
+
+  <!-- Kerberoasting: 4769 service-ticket request with RC4 (0x17) for a real
+       service account (not krbtgt, not a machine account). Classic Sigma. -->
+  <rule id="100103" level="10">
+    <if_sid>60106,92651</if_sid>
+    <field name="win.system.eventID">^4769$</field>
+    <field name="win.eventdata.ticketEncryptionType" type="pcre2">(?i)^0x17$</field>
+    <field name="win.eventdata.status" type="pcre2">^0x0$</field>
+    <field name="win.eventdata.serviceName" type="pcre2">(?i)^(?!krbtgt$)(?!.*\$$).+</field>
+    <description>SocBlitz: possible Kerberoasting - RC4 service ticket for $(win.eventdata.serviceName) requested by $(win.eventdata.targetUserName) from $(win.eventdata.ipAddress)</description>
+    <mitre>
+      <id>T1558.003</id>
+    </mitre>
+    <group>authentication_success,kerberoasting,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.9,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- RDP (type 10) from a non-private address. Private ranges, loopback
+       and link-local are excluded; everything else is "the internet". -->
+  <rule id="100104" level="10">
+    <if_sid>60106,92651</if_sid>
+    <field name="win.eventdata.logonType">^10$</field>
+    <field name="win.eventdata.ipAddress" type="pcre2">^(?!10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|::1$|fe80:|fd)[0-9a-fA-F.:]+$</field>
+    <description>SocBlitz: RDP logon from non-private address $(win.eventdata.ipAddress) as $(win.eventdata.targetDomainName)\$(win.eventdata.targetUserName)</description>
+    <mitre>
+      <id>T1021.001</id>
+      <id>T1133</id>
+    </mitre>
+    <group>authentication_success,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.9,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- 4769 that is not Kerberoasting: one per service ticket on a DC. -->
+  <rule id="100102" level="1">
+    <if_sid>60106</if_sid>
+    <field name="win.system.eventID">^4769$</field>
+    <description>Kerberos service ticket requested (not indexed)</description>
+    <group>authentication_success,</group>
+  </rule>
+
+  <!-- Machine accounts (WS17$): computers authenticating to each other. -->
+  <rule id="100100" level="0">
+    <if_sid>60106</if_sid>
+    <field name="win.eventdata.targetUserName" type="pcre2">\$$</field>
+    <description>Windows logon by machine account $(win.eventdata.targetUserName) (ignored)</description>
+    <group>authentication_success,</group>
+  </rule>
+
+  <!-- Network (3), batch (4) and service (5) logons by human/service
+       accounts: share access, scheduled tasks, services. Kept out of the
+       index (level 2) but still counted for correlation. NTLM network
+       logons are left to 92651/92652 so they stay visible at level 3. -->
+  <rule id="100101" level="2">
+    <if_sid>60106</if_sid>
+    <field name="win.eventdata.logonType">^3$|^4$|^5$</field>
+    <field name="win.eventdata.authenticationPackageName" negate="yes" type="pcre2">(?i)NTLM</field>
+    <description>Windows non-interactive logon (type $(win.eventdata.logonType)) by $(win.eventdata.targetUserName)</description>
+    <group>authentication_success,</group>
+  </rule>
+
+  <!-- ===== C. Correlation over a 1-hour window. Windows failures carry the
+       source in win.eventdata.ipAddress, so same_field/different_field are
+       used instead of same_srcip. These watch the GROUP, which is safe here:
+       nothing watches 60122/60131 by sid (see the design note at the top). ===== -->
+
+  <!-- Password spraying: one address, 8+ DIFFERENT accounts in an hour. -->
+  <rule id="100111" level="10" frequency="8" timeframe="3600" ignore="300">
+    <if_matched_group>authentication_failed</if_matched_group>
+    <field name="win.eventdata.ipAddress" type="pcre2">^[0-9a-fA-F.:]+$</field>
+    <same_field>win.eventdata.ipAddress</same_field>
+    <different_field>win.eventdata.targetUserName</different_field>
+    <description>SocBlitz: Windows password spraying - $(win.eventdata.ipAddress) failed against 8+ different accounts within an hour</description>
+    <mitre>
+      <id>T1110.003</id>
+    </mitre>
+    <!-- authentication_failed is kept so this alert still counts as a failure for 100110 -->
+    <group>brute_force,authentication_failed,authentication_failures,pci_dss_11.4,pci_dss_10.2.4,pci_dss_10.2.5,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.4,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- Slow brute force: 10 failures from one address in an hour (stock 60204
+       needs 8 in 4 minutes). ipAddress must be a real address.
+       Defined AFTER 100111 on purpose: an if_matched_group watcher is wired
+       to the group's members when the watcher loads (rules.c OS_MarkGroup),
+       so a member defined later in the file is never counted. This way a
+       spray alert (which is itself a failure) still counts toward the 10.
+       Level 11, not 10, on purpose too: siblings are tried highest level
+       first, and a sibling that matches while inside its ignore window
+       re-alerts as the PARENT and stops the search - 100111 would otherwise
+       swallow the 9th and 10th failures and this rule would never fire. -->
+  <rule id="100110" level="11" frequency="10" timeframe="3600" ignore="300">
+    <if_matched_group>authentication_failed</if_matched_group>
+    <field name="win.eventdata.ipAddress" type="pcre2">^[0-9a-fA-F.:]+$</field>
+    <same_field>win.eventdata.ipAddress</same_field>
+    <description>SocBlitz: Windows brute force (slow) - 10+ logon failures from $(win.eventdata.ipAddress) within an hour (last: $(win.eventdata.targetUserName))</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+    <group>brute_force,authentication_failures,pci_dss_11.4,pci_dss_10.2.4,pci_dss_10.2.5,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.4,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- Spray that is locking people out: 3 lockouts of different accounts
+       in 15 minutes (a single user locking themselves out stays at 60115). -->
+  <rule id="100112" level="12" frequency="3" timeframe="900" ignore="600">
+    <if_matched_sid>60115</if_matched_sid>
+    <different_field>win.eventdata.targetUserName</different_field>
+    <description>SocBlitz: 3+ different accounts locked out within 15 minutes - password spraying in progress (last: $(win.eventdata.targetUserName) from $(win.eventdata.targetDomainName))</description>
+    <mitre>
+      <id>T1110.003</id>
+    </mitre>
+    <group>brute_force,authentication_failures,pci_dss_11.4,pci_dss_10.2.4,pci_dss_10.2.5,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.4,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- Login SUCCEEDED from an address that produced a brute-force alert
+       (60204, 100110, 100111 all carry authentication_failures) in the last
+       hour. Stock 40112 is the 4-minute version. -->
+  <rule id="100113" level="12" timeframe="3600">
+    <if_group>authentication_success</if_group>
+    <if_matched_group>authentication_failures</if_matched_group>
+    <same_field>win.eventdata.ipAddress</same_field>
+    <description>SocBlitz: Windows logon SUCCEEDED from $(win.eventdata.ipAddress) as $(win.eventdata.targetUserName) after a brute-force alert - possible credential compromise</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1078</id>
+    </mitre>
+    <group>brute_force,pci_dss_10.2.4,pci_dss_10.2.5,pci_dss_11.4,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- ===== D. High-value children of demoted or generic parents.
+       Log clearing (1102/104) is handled by re-levelling 63103/63104 in
+       section A: the level-0 "Eventlog provider" branch owns those events
+       before any child of the severity branches gets a look. ===== -->
+
+
+  <!-- 7040: a security service was set to disabled. -->
+  <rule id="100115" level="10">
+    <if_sid>61104</if_sid>
+    <field name="win.eventdata.param3" type="pcre2">(?i)disabled</field>
+    <field name="win.eventdata.param1" type="pcre2">(?i)(defender|antimalware|sense|firewall|mpssvc|event log|eventlog|security center|wscsvc|sysmon|wazuh|ossec)</field>
+    <description>SocBlitz: security service "$(win.eventdata.param1)" start type changed to disabled</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>policy_changed,pci_dss_10.6,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC6.1,</group>
+  </rule>
+
+  <!-- 7045: service installed from a user-writable path, with an
+       interpreter, or with a known lateral-movement tool name. -->
+  <rule id="100116" level="12">
+    <if_sid>61138</if_sid>
+    <field name="win.eventdata.imagePath" type="pcre2">(?i)(\\users\\|\\temp\\|\\programdata\\|\\appdata\\|\\admin\$\\|%comspec%|cmd\.exe|powershell|pwsh|rundll32|regsvr32|mshta|wscript|cscript|certutil|\.bat\b|\.vbs\b|\.ps1\b|psexesvc|paexec|winexesvc|csexec|remcom)</field>
+    <description>SocBlitz: suspicious service installed - "$(win.eventdata.serviceName)" running $(win.eventdata.imagePath)</description>
+    <mitre>
+      <id>T1543.003</id>
+      <id>T1569.002</id>
+    </mitre>
+    <group>service_installed,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- 4698: scheduled task whose action is an interpreter or lives in a
+       user-writable path. -->
+  <rule id="100117" level="10">
+    <if_sid>60228</if_sid>
+    <field name="win.eventdata.taskContent" type="pcre2">(?i)(powershell|pwsh|cmd\.exe|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|\\users\\|\\temp\\|\\appdata\\|\\programdata\\)</field>
+    <description>SocBlitz: scheduled task "$(win.eventdata.taskName)" created by $(win.eventdata.subjectUserName) runs a script or a user-path binary</description>
+    <mitre>
+      <id>T1053.005</id>
+    </mitre>
+    <group>pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- 4616 system time changed by the OS itself (w32time, VM tools). -->
+  <rule id="100118" level="2">
+    <if_sid>60132</if_sid>
+    <field name="win.eventdata.subjectUserName" type="pcre2">(?i)^(LOCAL SERVICE|NETWORK SERVICE|SYSTEM)$|\$$</field>
+    <description>System time changed by the OS ($(win.eventdata.subjectUserName)) - ignored</description>
+    <group>time_changed,</group>
+  </rule>
+
+  <!-- PowerShell script block with the shapes that are almost never benign:
+       encoded command, download-and-execute, AMSI tampering, reflective load,
+       known offensive module names. Sibling of 91809 (now 7), evaluated first. -->
+  <rule id="100119" level="12">
+    <if_sid>91802,91807,91812</if_sid>
+    <field name="win.eventdata.scriptBlockText" type="pcre2">(?i)(-e(nc|ncodedcommand)?\s+[A-Za-z0-9+/=]{40,}|FromBase64String\([^)]{0,80}\)[^;]{0,80}(IEX|Invoke-Expression)|(IEX|Invoke-Expression)\s*\(?\s*\(?\s*New-Object\s+Net\.WebClient|DownloadString\(|DownloadFile\(|Invoke-WebRequest[^;]{0,120}-OutFile[^;]{0,80}\.(exe|dll|ps1|bat)|amsiInitFailed|AmsiUtils|AmsiScanBuffer|\[Reflection\.Assembly\]::Load\(|Invoke-Mimikatz|Invoke-Shellcode|Invoke-ReflectivePEInjection|Invoke-Kerberoast|Invoke-BloodHound|SharpHound|PowerView|Get-GPPPassword|-nop\s+-w\s+hidden|-w(indowstyle)?\s+hidden\s+-e)</field>
+    <description>SocBlitz: malicious-looking PowerShell script block on $(win.system.computer) (encoded/download-execute/AMSI bypass/offensive module)</description>
+    <mitre>
+      <id>T1059.001</id>
+      <id>T1027</id>
+      <id>T1562.001</id>
+    </mitre>
+    <group>powershell,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- ===== E. Allowlist: Windows logon failures from trusted sources
+       (scanners, jump hosts, monitoring) drop to level 2 and, because this
+       child has no authentication_failed group, never feed the counters. ===== -->
+  <rule id="100130" level="2">
+    <if_sid>60122,60131</if_sid>
+    <list field="win.eventdata.ipAddress" lookup="address_match_key">etc/lists/socblitz-trusted-ips</list>
+    <description>SocBlitz: Windows logon failure from trusted source $(win.eventdata.ipAddress) - suppressed</description>
+  </rule>
+
+</group>

@@ -1,0 +1,12 @@
+{
+  "id": "socblitzUeba",
+  "version": "1.0.3",
+  "opensearchDashboardsVersion": "2.19.5",
+  "server": true,
+  "ui": true,
+  "requiredPlugins": [
+    "navigation"
+  ],
+  "optionalPlugins": [],
+  "requiredBundles": []
+}

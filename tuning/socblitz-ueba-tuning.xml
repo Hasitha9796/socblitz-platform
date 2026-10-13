@@ -1,0 +1,99 @@
+<!--
+  SocBlitz UEBA alerts - IDs 100700-100719
+
+  The dashboard's socblitzUeba plugin (plugins/ueba) scores every user, host and
+  external IP from the alerts and compares each entity with its own baseline.
+  When an entity's risk band rises into a configured band, or a behaviour
+  anomaly of a configured severity is found, the plugin forwards one JSON
+  line {"socblitz_ueba": {...}} to this manager through the API (POST /events).
+  The stock json decoder turns that into socblitz_ueba.* fields; these rules make
+  it a first-class Wazuh alert (dashboards, e-mail/Slack, case management).
+
+  socblitz_ueba.type          risk | anomaly
+  socblitz_ueba.entity_type   user | host | ip           socblitz_ueba.entity  name
+  socblitz_ueba.band          critical|high|medium|low   socblitz_ueba.previous_band
+  socblitz_ueba.score         0-100                      socblitz_ueba.reasons  why
+  socblitz_ueba.kind          anomaly kind (impossible_travel, new_host_for_user...)
+  socblitz_ueba.severity      high | medium | low        socblitz_ueba.watchlisted  true|false
+  socblitz_ueba.message       human summary
+
+  Plain field matches (no frequency windows), so wazuh-logtest exercises
+  them directly - samples in tuning/test/ueba-events.json.
+-->
+<group name="socblitz,socblitz_ueba,">
+
+  <rule id="100700" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="socblitz_ueba.type">\.+</field>
+    <description>SocBlitz UEBA event.</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- Watchlisted entities first: anything on them is worth seeing. -->
+  <rule id="100705" level="12">
+    <if_sid>100700</if_sid>
+    <field name="socblitz_ueba.watchlisted">^true$</field>
+    <description>UEBA WATCHLIST: $(socblitz_ueba.message)</description>
+    <mitre><id>T1078</id></mitre>
+    <group>ueba_watchlist,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Risk band escalations ===== -->
+  <rule id="100701" level="12">
+    <if_sid>100700</if_sid>
+    <field name="socblitz_ueba.type">^risk$</field>
+    <field name="socblitz_ueba.band">^critical$</field>
+    <description>UEBA: $(socblitz_ueba.entity_type) $(socblitz_ueba.entity) is now CRITICAL risk ($(socblitz_ueba.score)/100) - $(socblitz_ueba.reasons)</description>
+    <group>ueba_risk,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100702" level="9">
+    <if_sid>100700</if_sid>
+    <field name="socblitz_ueba.type">^risk$</field>
+    <field name="socblitz_ueba.band">^high$</field>
+    <description>UEBA: $(socblitz_ueba.entity_type) $(socblitz_ueba.entity) is now HIGH risk ($(socblitz_ueba.score)/100) - $(socblitz_ueba.reasons)</description>
+    <group>ueba_risk,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100703" level="6">
+    <if_sid>100700</if_sid>
+    <field name="socblitz_ueba.type">^risk$</field>
+    <field name="socblitz_ueba.band">^medium$|^low$</field>
+    <description>UEBA: $(socblitz_ueba.entity_type) $(socblitz_ueba.entity) risk rose to $(socblitz_ueba.band) ($(socblitz_ueba.score)/100)</description>
+    <group>ueba_risk,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Behaviour anomalies ===== -->
+  <rule id="100710" level="10">
+    <if_sid>100700</if_sid>
+    <field name="socblitz_ueba.type">^anomaly$</field>
+    <field name="socblitz_ueba.severity">^high$</field>
+    <description>UEBA anomaly ($(socblitz_ueba.kind)): $(socblitz_ueba.message)</description>
+    <mitre><id>T1078</id></mitre>
+    <group>ueba_anomaly,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100711" level="7">
+    <if_sid>100700</if_sid>
+    <field name="socblitz_ueba.type">^anomaly$</field>
+    <field name="socblitz_ueba.severity">^medium$</field>
+    <description>UEBA anomaly ($(socblitz_ueba.kind)): $(socblitz_ueba.message)</description>
+    <group>ueba_anomaly,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100712" level="4">
+    <if_sid>100700</if_sid>
+    <field name="socblitz_ueba.type">^anomaly$</field>
+    <field name="socblitz_ueba.severity">^low$</field>
+    <description>UEBA anomaly ($(socblitz_ueba.kind)): $(socblitz_ueba.message)</description>
+    <group>ueba_anomaly,</group>
+    <options>no_full_log</options>
+  </rule>
+
+</group>

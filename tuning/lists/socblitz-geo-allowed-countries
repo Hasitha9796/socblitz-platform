@@ -1,0 +1,8 @@
+# ISO 3166-1 alpha-2 country codes users are EXPECTED to log in from.
+# key:value  (the value is free text). Rule 100620 fires on successful logins
+# from any country NOT in this list. Edit and re-run apply-tuning.sh.
+LK:Sri Lanka
+US:United States
+GB:United Kingdom
+AU:Australia
+--:private or unknown

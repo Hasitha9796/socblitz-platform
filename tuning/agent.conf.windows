@@ -1,0 +1,103 @@
+<!--
+  Windows collection profile for the Wazuh agent (centralised configuration).
+
+  Install on the MANAGER as the shared agent.conf of the group your Windows
+  agents belong to, e.g.
+
+      sudo cp agent.conf.windows /var/ossec/etc/shared/windows/agent.conf
+      sudo chown wazuh:wazuh /var/ossec/etc/shared/windows/agent.conf
+      sudo /var/ossec/bin/agent_groups -a -g windows -q     # create the group once
+      sudo /var/ossec/bin/agent_groups -a -i <agent id> -g windows -q
+
+  Agents pick it up on their next keep-alive (validate first with
+  /var/ossec/bin/verify-agent-conf). Anything listed here that the agent's
+  own ossec.conf ALSO lists (Security, System, Application are always there;
+  newer packages add Sysmon and Defender) must stay identical or be removed
+  from ossec.conf on the agent - the same channel twice logs a warning and is
+  collected once.
+
+  Why this exists: the cheapest tuning is the event that never leaves the
+  endpoint. The stock Security query already drops object-access and
+  filtering-platform floods; this adds the other well-known per-second
+  events. Nothing suppressed here feeds a rule in socblitz-windows-tuning.xml.
+
+  Prerequisites on the endpoint for the channels below to have content:
+    - Sysmon installed with a real config (SwiftOnSecurity or Olaf Hartong
+      sysmon-modular). Without Sysmon, 300+ shipped rules never fire.
+    - PowerShell Script Block Logging enabled by GPO
+      (Computer > Admin Templates > Windows Components > Windows PowerShell)
+      for 4104; Module Logging for 4103.
+    - Advanced audit policy for logon, account management, process tracking
+      (4688 is not collected here on purpose - Sysmon 1 is far richer).
+-->
+<agent_config os="Windows">
+
+  <localfile>
+    <location>Security</location>
+    <log_format>eventchannel</log_format>
+    <!-- stock Wazuh exclusions ... plus:
+         4689 process exit           5152/5157/5158 filtering platform drops
+         5379/5381/5382 credential-manager reads (constant on Win10/11)
+         4627 group membership (duplicate of 4624)
+         4798/4799 local group enumeration (explorer/svchost, thousands/day) -->
+    <query>Event/System[EventID != 5145 and EventID != 5156 and EventID != 5447 and EventID != 4656 and EventID != 4658 and EventID != 4663 and EventID != 4660 and EventID != 4670 and EventID != 4690 and EventID != 4703 and EventID != 4907 and EventID != 4689 and EventID != 5152 and EventID != 5157 and EventID != 5158 and EventID != 5379 and EventID != 5381 and EventID != 5382 and EventID != 4627 and EventID != 4798 and EventID != 4799]</query>
+  </localfile>
+
+  <localfile>
+    <location>System</location>
+    <log_format>eventchannel</log_format>
+  </localfile>
+
+  <localfile>
+    <location>Application</location>
+    <log_format>eventchannel</log_format>
+  </localfile>
+
+  <localfile>
+    <location>Microsoft-Windows-Sysmon/Operational</location>
+    <log_format>eventchannel</log_format>
+  </localfile>
+
+  <localfile>
+    <location>Microsoft-Windows-PowerShell/Operational</location>
+    <log_format>eventchannel</log_format>
+    <!-- 4104 script blocks (rules 918xx + 100119) and 4103 module logs;
+         the rest of the channel is engine lifecycle chatter -->
+    <query>Event/System[EventID = 4103 or EventID = 4104]</query>
+  </localfile>
+
+  <localfile>
+    <location>Microsoft-Windows-Windows Defender/Operational</location>
+    <log_format>eventchannel</log_format>
+  </localfile>
+
+  <localfile>
+    <location>Microsoft-Windows-WMI-Activity/Operational</location>
+    <log_format>eventchannel</log_format>
+    <!-- 5857-5861: WMI provider loads / permanent subscriptions (rule 92654) -->
+    <query>Event/System[EventID &gt;= 5857 and EventID &lt;= 5861]</query>
+  </localfile>
+
+</agent_config>
+
+<!--
+  Domain controllers: replace the Security <localfile> above with this one in
+  a separate "domain-controllers" group. 4769 (service ticket) and 4768 (TGT)
+  are the two biggest event sources on a DC; this keeps only the 4769s that
+  matter for Kerberoasting (RC4, rule 100103) and drops 4768 entirely
+  (pre-auth failures still arrive as 4771). Validate on one DC first.
+
+  <localfile>
+    <location>Security</location>
+    <log_format>eventchannel</log_format>
+    <query>
+      <QueryList>
+        <Query Id="0" Path="Security">
+          <Select Path="Security">*</Select>
+          <Suppress Path="Security">*[System[(EventID=5145 or EventID=5156 or EventID=5447 or EventID=4656 or EventID=4658 or EventID=4663 or EventID=4660 or EventID=4670 or EventID=4690 or EventID=4703 or EventID=4907 or EventID=4689 or EventID=5152 or EventID=5157 or EventID=5158 or EventID=5379 or EventID=5381 or EventID=5382 or EventID=4627 or EventID=4798 or EventID=4799 or EventID=4768)]]</Suppress>
+          <Suppress Path="Security">*[System[(EventID=4769)]] and *[EventData[Data[@Name='TicketEncryptionType']!='0x17']]</Suppress>
+        </Query>
+      </QueryList>
+    </query>
+  </localfile>
+-->

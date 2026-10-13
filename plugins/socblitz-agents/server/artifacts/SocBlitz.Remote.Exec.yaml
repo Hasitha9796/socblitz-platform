@@ -1,0 +1,48 @@
+name: SocBlitz.Remote.Exec
+author: SocBlitz
+description: |
+  Runs a command or a whole script on the endpoint through the chosen
+  interpreter and returns its output. This is what the SocBlitz Agents
+  "Remote shell" and "Scripts" features collect.
+
+  The script is written to a temporary file and executed from there, so
+  multi-line content, quoting and here-docs behave exactly as they would
+  from disk. The file is removed when the collection ends.
+
+  Velociraptor runs as SYSTEM / root, so the script does too. The artifact
+  requires the EXECVE permission and is only available to API identities
+  with the administrator role.
+
+required_permissions:
+  - EXECVE
+
+parameters:
+  - name: Shell
+    default: auto
+    description: auto | powershell | cmd | bash | sh | zsh | python
+  - name: Script
+    default: ""
+    description: The command(s) to run.
+  - name: PowerShellExe
+    default: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+
+sources:
+  - query: |
+      LET Info <= SELECT OS FROM info()
+      LET IsWindows <= Info[0].OS = "windows"
+      LET Eff <= if(condition=Shell = "auto" OR NOT Shell,
+                    then=if(condition=IsWindows, then="powershell", else="bash"),
+                    else=Shell)
+      LET Ext <= get(item=dict(powershell=".ps1", cmd=".bat", bash=".sh",
+                               sh=".sh", zsh=".sh", python=".py"),
+                     member=Eff) || ".txt"
+      LET File <= tempfile(data=Script, extension=Ext)
+      LET Argv <= if(condition=Eff = "powershell",
+          then=[PowerShellExe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", File],
+          else=if(condition=Eff = "cmd",
+            then=["cmd.exe", "/c", File],
+            else=if(condition=Eff = "python",
+              then=[if(condition=IsWindows, then="python", else="python3"), File],
+              else=[Eff, File])))
+      SELECT Eff AS Shell, Stdout, Stderr, ReturnCode, Complete
+      FROM execve(argv=Argv, length=1000000)

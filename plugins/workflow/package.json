@@ -1,0 +1,23 @@
+{
+  "name": "socblitz-workflow",
+  "version": "1.0.4",
+  "description": "SocBlitz Workflows — SOAR-style response playbooks for the Wazuh dashboard: alert triggers, enrichment, decisions, approvals, containment (Wazuh active response, Velociraptor isolation), case management and notifications, with simulate/live modes and a library of MDR scenarios.",
+  "license": "Apache-2.0",
+  "main": "target/server/index.js",
+  "opensearchDashboards": {
+    "version": "2.19.5",
+    "templateVersion": "1.0.0"
+  },
+  "scripts": {
+    "build": "yarn plugin-helpers build",
+    "plugin-helpers": "node ../../scripts/plugin_helpers",
+    "osd": "node ../../scripts/osd"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  },
+  "devDependencies": {},
+  "peerDependencies": {
+    "@osd/config-schema": "*"
+  }
+}

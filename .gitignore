@@ -1,0 +1,12 @@
+# Build outputs — rebuilt from source (see README "Build artifacts")
+agent/dist/
+agent/Binary/
+velociraptor/agent-bundle/
+plugins/*/build/
+node_modules/
+target/
+
+# Python / OS
+__pycache__/
+*.pyc
+.DS_Store

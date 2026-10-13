@@ -1,0 +1,18 @@
+# Rule IDs kept OUT of the dashboard (socblitz-alerts-*).
+#
+# These still fire in analysisd, are still written to alerts.json and still
+# feed integratord (GeoIP) and the correlation rules listed next to them -
+# only the per-attempt copy is not indexed. The correlated alert IS indexed.
+# Safety net: an alert is only dropped if its level is <= 8.
+#
+# One rule ID per line; "#" starts a comment. Re-run apply-index-filter.sh.
+
+60122   # Windows logon failure, per attempt       -> 60204, 100632, 100631
+60105   # Windows logon failure (generic)           -> 60204
+5710    # sshd invalid user, per attempt            -> 5712, 100010, 100631
+5762    # sshd connection reset                     -> GeoIP 100641
+5740    # sshd connection reset by peer             -> GeoIP 100641
+100603  # GeoIP copy of a failed login              -> 100631, 100632, 100650-100652
+100630  # GeoIP failed login from blocked country   -> 100631, 100632
+100601  # GeoIP copy of other activity              -> 100641
+100640  # GeoIP activity from blocked country       -> 100641

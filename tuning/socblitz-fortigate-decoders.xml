@@ -1,0 +1,70 @@
+<!--
+  SocBlitz: extra fields for FortiGate logs.
+
+  FortiOS 6.x/7.x syslog carries devname= and devid=, which makes it hit the
+  stock "fortigate-firewall-v5" decoder (0100-fortigate_decoders.xml). That
+  decoder extracts most keys but not the ones below, which the tuning rules
+  in socblitz-fortigate-tuning.xml key on (web/DNS filter category, botnet
+  verdicts, interface names, HTTP method).
+
+  They MUST carry the same name as the stock children ("fortigate-firewall-v5"
+  with <parent>fortigate-firewall-v5</parent>): analysisd applies every
+  same-named sibling to the event, whereas a differently named child only
+  runs if it is the first child to match - which the stock ones always are.
+
+  Installed by apply-tuning.sh into /var/ossec/etc/decoders/.
+-->
+
+<decoder name="fortigate-firewall-v5">
+  <parent>fortigate-firewall-v5</parent>
+  <regex>catdesc="(\.*)"|catdesc=(\.*)\s|catdesc=(\.*)$</regex>
+  <order>catdesc</order>
+</decoder>
+
+<decoder name="fortigate-firewall-v5">
+  <parent>fortigate-firewall-v5</parent>
+  <regex>\scat="(\d+)"|\scat=(\d+)</regex>
+  <order>cat</order>
+</decoder>
+
+<decoder name="fortigate-firewall-v5">
+  <parent>fortigate-firewall-v5</parent>
+  <regex>qname="(\.*)"|qname=(\.*)\s|qname=(\.*)$</regex>
+  <order>qname</order>
+</decoder>
+
+<decoder name="fortigate-firewall-v5">
+  <parent>fortigate-firewall-v5</parent>
+  <regex>botnetdomain="(\.*)"|botnetdomain=(\.*)\s|botnetdomain=(\.*)$</regex>
+  <order>botnetdomain</order>
+</decoder>
+
+<decoder name="fortigate-firewall-v5">
+  <parent>fortigate-firewall-v5</parent>
+  <regex>botnetip="(\.*)"|botnetip=(\.*)\s|botnetip=(\.*)$</regex>
+  <order>botnetip</order>
+</decoder>
+
+<decoder name="fortigate-firewall-v5">
+  <parent>fortigate-firewall-v5</parent>
+  <regex>ipaddr="(\.*)"|ipaddr=(\.*)\s|ipaddr=(\.*)$</regex>
+  <order>ipaddr</order>
+</decoder>
+
+<decoder name="fortigate-firewall-v5">
+  <parent>fortigate-firewall-v5</parent>
+  <regex>\sname="(\.*)"|\sname=(\S+)</regex>
+  <order>name</order>
+</decoder>
+
+<decoder name="fortigate-firewall-v5">
+  <parent>fortigate-firewall-v5</parent>
+  <regex>method="(\.*)"|method=(\.*)\s|method=(\.*)$</regex>
+  <order>method</order>
+</decoder>
+
+<decoder name="fortigate-firewall-v5">
+  <parent>fortigate-firewall-v5</parent>
+  <regex>cfgattr="(\.*)"|cfgattr=(\.*)\s|cfgattr=(\.*)$</regex>
+  <order>cfgattr</order>
+</decoder>

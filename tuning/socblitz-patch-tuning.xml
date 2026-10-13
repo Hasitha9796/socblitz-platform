@@ -1,0 +1,123 @@
+<!--
+  SocBlitz vulnerability & patch management alerts - IDs 100800-100819
+
+  The dashboard's socblitzPatch plugin (plugins/patch) keeps the fleet's patch
+  picture: CVEs from the vulnerability detector, the updates each endpoint
+  can install, patch runs, reboots, SLAs and a per-host compliance score.
+  It forwards one JSON line {"socblitz_patch": {...}} per event to this manager
+  through the API (POST /events); the stock json decoder turns that into
+  socblitz_patch.* fields and these rules make it a first-class Wazuh alert.
+
+  socblitz_patch.type        compliance | sla | reboot_pending | new_updates |
+                        patch_ok | patch_failed | reboot
+  socblitz_patch.agent_id    Wazuh agent id          socblitz_patch.agent_name  host
+  socblitz_patch.os          linux|windows|darwin    socblitz_patch.compliance  compliant|at_risk|non_compliant
+  socblitz_patch.score       0-100                   socblitz_patch.message     human summary
+  compliance:   socblitz_patch.previous, socblitz_patch.reasons
+  sla:          socblitz_patch.severity (Critical|High), socblitz_patch.overdue_critical/high, socblitz_patch.fixable
+  reboot_pending: socblitz_patch.days, socblitz_patch.reason
+  new_updates:  socblitz_patch.new_security, socblitz_patch.security_pending, socblitz_patch.updates_pending
+  patch_*:      socblitz_patch.run_id, socblitz_patch.job, socblitz_patch.installed, socblitz_patch.failed, socblitz_patch.reboot_required, socblitz_patch.packages
+  reboot:       socblitz_patch.run_id, socblitz_patch.ok
+
+  Plain field matches (no frequency windows), so wazuh-logtest exercises
+  them directly - samples in tuning/test/patch-events.json.
+-->
+<group name="socblitz,socblitz_patch,">
+
+  <rule id="100800" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="socblitz_patch.type">\.+</field>
+    <description>SocBlitz patch management event.</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Patch runs ===== -->
+  <rule id="100801" level="7">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^patch_failed$</field>
+    <description>Patch management: update installation FAILED on $(socblitz_patch.agent_name) - $(socblitz_patch.message)</description>
+    <group>patch_run,pci_dss_6.2,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.2,tsc_CC7.1,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100802" level="3">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^patch_ok$</field>
+    <description>Patch management: updates installed on $(socblitz_patch.agent_name) - $(socblitz_patch.message)</description>
+    <group>patch_run,pci_dss_6.2,nist_800_53_SI.2,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100809" level="5">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^reboot$</field>
+    <description>Patch management: reboot issued for $(socblitz_patch.agent_name) - $(socblitz_patch.message)</description>
+    <group>patch_run,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Exposure ===== -->
+  <rule id="100803" level="5">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^new_updates$</field>
+    <description>Patch management: new security updates available for $(socblitz_patch.agent_name) - $(socblitz_patch.message)</description>
+    <group>patch_exposure,pci_dss_6.2,nist_800_53_SI.2,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100804" level="6">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^reboot_pending$</field>
+    <description>Patch management: $(socblitz_patch.agent_name) has needed a reboot for $(socblitz_patch.days) days - updates are not effective</description>
+    <group>patch_exposure,pci_dss_6.2,nist_800_53_SI.2,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100805" level="9">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^sla$</field>
+    <field name="socblitz_patch.severity">^Critical$</field>
+    <description>Patch SLA BREACH: critical vulnerabilities past their patch deadline on $(socblitz_patch.agent_name) - $(socblitz_patch.message)</description>
+    <group>patch_sla,pci_dss_6.2,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.2,tsc_CC7.1,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100806" level="7">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^sla$</field>
+    <field name="socblitz_patch.severity">^High$</field>
+    <description>Patch SLA breach: high vulnerabilities past their patch deadline on $(socblitz_patch.agent_name) - $(socblitz_patch.message)</description>
+    <group>patch_sla,pci_dss_6.2,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.2,tsc_CC7.1,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Compliance changes ===== -->
+  <rule id="100807" level="7">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^compliance$</field>
+    <field name="socblitz_patch.compliance">^non_compliant$</field>
+    <description>Patch compliance: $(socblitz_patch.agent_name) is now NON-COMPLIANT ($(socblitz_patch.score)/100) - $(socblitz_patch.reasons)</description>
+    <group>patch_compliance,pci_dss_6.2,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.2,tsc_CC7.1,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100808" level="4">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^compliance$</field>
+    <field name="socblitz_patch.compliance">^at_risk$</field>
+    <description>Patch compliance: $(socblitz_patch.agent_name) is now AT RISK ($(socblitz_patch.score)/100) - $(socblitz_patch.reasons)</description>
+    <group>patch_compliance,pci_dss_6.2,nist_800_53_SI.2,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100810" level="3">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^compliance$</field>
+    <field name="socblitz_patch.compliance">^compliant$</field>
+    <description>Patch compliance: $(socblitz_patch.agent_name) is back to COMPLIANT ($(socblitz_patch.score)/100)</description>
+    <group>patch_compliance,</group>
+    <options>no_full_log</options>
+  </rule>
+
+</group>

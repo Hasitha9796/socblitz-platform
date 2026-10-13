@@ -1,0 +1,401 @@
+<!--
+  SocBlitz FortiGate detection tuning. IDs 100200-100299 are reserved for
+  this file; stock rules are re-levelled with overwrite="yes". Needs the
+  extra fields from socblitz-fortigate-decoders.xml (catdesc, qname, botnetdomain,
+  botnetip, ipaddr, name, method, cfgattr).
+
+  What the stock FortiGate rules (0391, ids 816xx) do with FortiOS 6/7
+  syslog, measured with wazuh-logtest before writing this:
+    - every application-control "pass" is a level-3 alert, every "block" a
+      level 5, every web-filter block a level 6 - social media policy and
+      malware callbacks at the same level;
+    - a BOTNET application ALLOWED through is level 3 "App passed by
+      firewall"; a malicious-category DNS block, conserve mode, interface
+      down, reboot have NO rule at all (level 0). The 446xx rules that cover
+      those only fire behind the FortiDDoS-style decoder, which FortiGate
+      syslog never hits;
+    - "attack detected" is level 11 for every IPS severity, including
+      informational signatures in monitor mode;
+    - brute-force rules need 18 failures in 45 s; nothing looks at where an
+      admin logs in from, or at logins that follow failures.
+  This file fixes those, and pushes the per-session bookkeeping down to
+  telemetry levels.
+
+  Same engine rules as the Windows pack (see tuning/README.md): level-0
+  children first then highest level; watchers wired at load time; a sibling
+  inside its ignore window pre-empts. All correlation here watches SIDs, and
+  the stock 816xx watchers share those lists (OS_MarkID appends a watcher,
+  it does not replace).
+
+  Tested with wazuh-logtest (FortiGate is plain syslog, so logtest is
+  faithful here): tuning/test/fortigate-samples.log + run-fortigate-tests.sh.
+-->
+
+<group name="socblitz,fortigate,">
+
+  <!-- ===== A. Level overwrites: stock rule copied verbatim, level changed ===== -->
+
+  <!-- 81616: admin/VPN logout -->
+  <rule id="81616" level="2" overwrite="yes">
+    <if_sid>81603</if_sid>
+    <action>logout</action>
+    <status>success</status>
+    <description>Fortigate: User logout successful.</description>
+    <group>gdpr_IV_32.2,gpg13_7.1,gpg13_7.2,hipaa_164.312.b,nist_800_53_AC.7,nist_800_53_AU.14,pci_dss_10.2.5,</group>
+  </rule>
+
+  <!-- 81617: multiple logouts -->
+  <rule id="81617" level="2" frequency="18" timeframe="45" ignore="240" overwrite="yes">
+    <if_matched_sid>81616</if_matched_sid>
+    <same_source_ip />
+    <description>Fortigate: Multiple firewall logout events from same source.</description>
+    <group>gdpr_IV_32.2,gpg13_7.1,hipaa_164.312.b,nist_800_53_AC.7,nist_800_53_AU.14,pci_dss_10.2.5,</group>
+  </rule>
+
+  <!-- 81619: 18 traffic logs in 45 s from one source = any busy host; the parent 81618 is level 1 for a reason -->
+  <rule id="81619" level="1" frequency="18" timeframe="45" ignore="240" overwrite="yes">
+    <if_matched_sid>81618</if_matched_sid>
+    <same_source_ip />
+    <description>Fortigate: Multiple high traffic events from same source.</description>
+    <group>gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,pci_dss_10.6.1,</group>
+  </rule>
+
+  <!-- 81633: app-control 'pass' - one per session per detected application, the highest-volume UTM log there is; child 100218 keeps botnet/proxy -->
+  <rule id="81633" level="1" overwrite="yes">
+    <if_sid>81603</if_sid>
+    <match>subtype="app-ctrl"|subtype=app-ctrl</match>
+    <action>pass</action>
+    <description>Fortigate: App passed by firewall.</description>
+    <group>gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,pci_dss_10.6.1,</group>
+  </rule>
+
+  <!-- 81634: app-control 'block' - policy enforcement (social media, streaming), not a detection; child 100219 keeps botnet -->
+  <rule id="81634" level="3" overwrite="yes">
+    <if_sid>81603</if_sid>
+    <match>subtype="app-ctrl"|subtype=app-ctrl</match>
+    <action>block</action>
+    <description>Fortigate: App blocked by firewall.</description>
+    <group>firewall_drop,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,pci_dss_10.6.1,</group>
+  </rule>
+
+  <!-- 81642: HA critical event (failover, member down) - was 3, an outage signal deserves visibility -->
+  <rule id="81642" level="7" overwrite="yes">
+    <if_sid>81603</if_sid>
+    <match>subtype="ha" level="critical"|subtype=ha level=critical</match>
+    <description>Fortigate: Virtual cluster detected member join.</description>
+  </rule>
+
+  <!-- 81643: SSL fatal alert (wad) - every client certificate hiccup -->
+  <rule id="81643" level="3" overwrite="yes">
+    <if_sid>81603</if_sid>
+    <match>subtype="wad" level="error"|subtype=wad level=error</match>
+    <action>receive</action>
+    <description>Fortigate: SSL fatal alert.</description>
+  </rule>
+
+  <!-- 81644: web filter block - same: policy enforcement; children 100213-100215 keep the security categories -->
+  <rule id="81644" level="3" overwrite="yes">
+    <if_sid>81603</if_sid>
+    <match>type="utm" subtype="webfilter"|type=utm subtype=webfilter</match>
+    <action>blocked</action>
+    <description>Fortigate: Blocked URL belongs to a denied category in policy.</description>
+  </rule>
+
+  <!-- ===== B. Administration ===== -->
+
+  <!-- Admin login from a non-private address (81626 = login success;
+       ui="ssh(1.2.3.4)" / "https(1.2.3.4)" carries the client address). -->
+  <rule id="100200" level="12">
+    <if_sid>81626</if_sid>
+    <regex type="pcre2">ui="?\w+\((?!10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)\d{1,3}(?:\.\d{1,3}){3}\)</regex>
+    <description>SocBlitz: FortiGate admin "$(dstuser)" logged in from a NON-PRIVATE address ($(ui)) - management plane exposed or compromised</description>
+    <mitre>
+      <id>T1078</id>
+      <id>T1133</id>
+    </mitre>
+    <group>authentication_success,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.9,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- Admin login failures, slow: 10 from the same client in an hour (stock
+       81607 needs 18 in 45 s). same_field ui groups by method+address. -->
+  <rule id="100201" level="10" frequency="10" timeframe="3600" ignore="300">
+    <if_matched_sid>81606</if_matched_sid>
+    <same_field>ui</same_field>
+    <description>SocBlitz: FortiGate admin brute force (slow) - 10+ failed logins from $(ui) within an hour (last user: $(dstuser))</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+    <group>brute_force,authentication_failures,pci_dss_11.4,pci_dss_10.2.4,pci_dss_10.2.5,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.4,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- Admin login SUCCEEDED from a client that failed 3+ times in the hour.
+       When the log carries srcip= (FortiOS 6.2+), the generic 100012 from
+       socblitz-tuning.xml (any authentication_success after any brute-force
+       alert, same srcip) fires first with the same level; this one covers
+       older firmware where only ui="method(addr)" identifies the client. -->
+  <rule id="100202" level="12" frequency="3" timeframe="3600">
+    <if_sid>81626</if_sid>
+    <if_matched_sid>81606</if_matched_sid>
+    <same_field>ui</same_field>
+    <description>SocBlitz: FortiGate admin "$(dstuser)" logged in from $(ui) after repeated failures - possible credential compromise</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1078</id>
+    </mitre>
+    <group>brute_force,authentication_success,pci_dss_10.2.4,pci_dss_10.2.5,pci_dss_11.4,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- Configuration: admin/API accounts (81631 = Add, 81612 = Edit, both
+       level 3 "Firewall configuration changes"). -->
+  <rule id="100220" level="10">
+    <if_sid>81631,81612</if_sid>
+    <field name="cfgpath" type="pcre2">^system\.(admin|api-user|sso-admin)$</field>
+    <description>SocBlitz: FortiGate administrator account "$(cfgobj)" $(action)ed by $(dstuser) from $(ui) ($(cfgpath) $(cfgattr))</description>
+    <mitre>
+      <id>T1136</id>
+      <id>T1098</id>
+    </mitre>
+    <group>account_changed,pci_dss_8.1.2,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.a.2.I,nist_800_53_AC.2,tsc_CC6.8,</group>
+  </rule>
+
+  <!-- Configuration: firewall policy / address objects / VPN / admin access
+       settings - the changes that alter the security posture. -->
+  <rule id="100221" level="6">
+    <if_sid>81631,81612</if_sid>
+    <field name="cfgpath" type="pcre2">^(firewall\.(policy|address|addrgrp|vip|service\.custom)|vpn\.|system\.interface|system\.global|system\.settings|log\.|user\.(local|group|radius|ldap))</field>
+    <description>SocBlitz: FortiGate security posture change - $(action) $(cfgpath) "$(cfgobj)" $(cfgattr) by $(dstuser) from $(ui)</description>
+    <mitre>
+      <id>T1562.004</id>
+    </mitre>
+    <group>config_changed,pci_dss_1.1.1,pci_dss_10.2.5,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_CM.3,tsc_CC6.1,</group>
+  </rule>
+
+  <!-- ===== C. SSL VPN ===== -->
+
+  <!-- Slow brute force against the VPN portal: 10 failures from one address
+       in an hour (stock 81615 needs 18 in 45 s). Level 11, one above the
+       spraying rule that shares this list: when a frequency rule fires it
+       stamps its level on the matched events, and a later rule of equal or
+       lower level stops at the first stamped event (Search_LastSids). -->
+  <rule id="100203" level="11" frequency="10" timeframe="3600" ignore="300">
+    <if_matched_sid>81614</if_matched_sid>
+    <same_field>remip</same_field>
+    <description>SocBlitz: SSL VPN brute force (slow) - 10+ failed logins from $(remip) within an hour (last user: $(dstuser))</description>
+    <mitre>
+      <id>T1110.001</id>
+      <id>T1133</id>
+    </mitre>
+    <group>brute_force,authentication_failures,pci_dss_11.4,pci_dss_10.2.4,pci_dss_10.2.5,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.4,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- Password spraying on the VPN portal: one address, 6+ different users. -->
+  <rule id="100204" level="10" frequency="6" timeframe="3600" ignore="300">
+    <if_matched_sid>81614</if_matched_sid>
+    <same_field>remip</same_field>
+    <different_user />
+    <description>SocBlitz: SSL VPN password spraying - $(remip) failed against 6+ different users within an hour</description>
+    <mitre>
+      <id>T1110.003</id>
+      <id>T1133</id>
+    </mitre>
+    <group>brute_force,authentication_failures,pci_dss_11.4,pci_dss_10.2.4,pci_dss_10.2.5,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.4,nist_800_53_AC.7,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- VPN tunnel UP (81622) from an address that failed 3+ times in the hour. -->
+  <rule id="100205" level="12" frequency="3" timeframe="3600">
+    <if_sid>81622</if_sid>
+    <if_matched_sid>81614</if_matched_sid>
+    <same_field>remip</same_field>
+    <description>SocBlitz: SSL VPN login SUCCEEDED for "$(dstuser)" from $(remip) after repeated failures - possible credential compromise</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1078</id>
+      <id>T1133</id>
+    </mitre>
+    <group>brute_force,authentication_success,pci_dss_10.2.4,pci_dss_10.2.5,pci_dss_11.4,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- ===== D. IPS: split stock "attack detected" (81628, level 11 for
+       ANY severity) and "attack dropped" (81629, level 6) by severity. ===== -->
+
+  <rule id="100207" level="12">
+    <if_sid>81628</if_sid>
+    <field name="severity" type="pcre2">(?i)^(critical|high)$</field>
+    <description>SocBlitz: IPS $(severity) attack NOT blocked - "$(attack)" from $(srcip) to $(dstip):$(dstport) (action=$(action))</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+    <group>ids,attack,pci_dss_11.4,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+  <rule id="100208" level="7">
+    <if_sid>81628</if_sid>
+    <field name="severity" type="pcre2">(?i)^medium$</field>
+    <description>SocBlitz: IPS medium attack not blocked - "$(attack)" from $(srcip) to $(dstip):$(dstport)</description>
+    <group>ids,attack,pci_dss_11.4,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+  <rule id="100209" level="4">
+    <if_sid>81628</if_sid>
+    <field name="severity" type="pcre2">(?i)^(low|info)$</field>
+    <description>SocBlitz: IPS low/info signature "$(attack)" from $(srcip) (monitor mode)</description>
+    <group>ids,attack,</group>
+  </rule>
+  <rule id="100210" level="8">
+    <if_sid>81629</if_sid>
+    <field name="severity" type="pcre2">(?i)^(critical|high)$</field>
+    <description>SocBlitz: IPS blocked a $(severity) exploit attempt - "$(attack)" from $(srcip) to $(dstip):$(dstport)</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+    <group>ids,attack,pci_dss_11.4,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+  <rule id="100211" level="3">
+    <if_sid>81629</if_sid>
+    <field name="severity" type="pcre2">(?i)^(low|info)$</field>
+    <description>SocBlitz: IPS blocked a low/info signature "$(attack)" from $(srcip)</description>
+    <group>ids,attack,</group>
+  </rule>
+
+  <!-- ===== E. Antivirus / web filter / DNS filter / app control ===== -->
+
+  <!-- Malware detected but NOT blocked (AV in monitor mode or allowed by
+       profile). Stock 81638/81639 only distinguish "blocked" (level 6). -->
+  <rule id="100212" level="12">
+    <if_sid>81638</if_sid>
+    <action type="pcre2">^(passthrough|monitored|analytics|passed)$</action>
+    <description>SocBlitz: malware "$(virus)" ALLOWED through ($(action)) - $(srcip) -> $(dstip) $(filename)</description>
+    <mitre>
+      <id>T1204.002</id>
+    </mitre>
+    <group>virus,pci_dss_5.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_SI.3,tsc_CC6.8,</group>
+  </rule>
+
+  <!-- Web filter: security categories. Stock 81644 is now level 3 (policy
+       blocks: social media, streaming); these are the ones that mean an
+       endpoint tried to reach something bad. -->
+  <rule id="100213" level="10">
+    <if_sid>81644</if_sid>
+    <field name="catdesc" type="pcre2">(?i)^(Malicious Websites|Phishing|Spam URLs)$</field>
+    <action type="pcre2">^(blocked|block|deny)$</action>
+    <description>SocBlitz: web filter blocked $(srcip) reaching a "$(catdesc)" site: $(hostname)$(url) - endpoint may be infected or phished</description>
+    <mitre>
+      <id>T1071.001</id>
+      <id>T1566</id>
+    </mitre>
+    <group>web_filter,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+  <rule id="100214" level="7">
+    <if_sid>81644</if_sid>
+    <field name="catdesc" type="pcre2">(?i)^(Proxy Avoidance|Dynamic DNS|Newly Observed Domain|Newly Registered Domain|Hacking|Remote Access|Peer-to-peer File Sharing)$</field>
+    <action type="pcre2">^(blocked|block|deny)$</action>
+    <description>SocBlitz: web filter blocked $(srcip) reaching a "$(catdesc)" site: $(hostname)$(url)</description>
+    <group>web_filter,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+  <!-- ... and the same categories PASSED (monitor mode / exemption): the
+       endpoint actually got there. Off 81603, not 81644: stock 81644 only
+       matches action=blocked, so pass-through lines never reach it. -->
+  <rule id="100215" level="12">
+    <if_sid>81603</if_sid>
+    <match>subtype="webfilter"|subtype=webfilter</match>
+    <field name="catdesc" type="pcre2">(?i)^(Malicious Websites|Phishing|Spam URLs)$</field>
+    <action type="pcre2">^(passthrough|pass|allow|monitored)$</action>
+    <description>SocBlitz: $(srcip) REACHED a "$(catdesc)" site ($(action)): $(hostname)$(url)</description>
+    <mitre>
+      <id>T1071.001</id>
+      <id>T1566</id>
+    </mitre>
+    <group>web_filter,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- DNS filter: stock has NO rule for subtype "dns" via the FortiGate
+       decoders (the 446xx botnet rules need the FortiDDoS-style decoder and
+       never see FortiGate syslog). A botnet / malicious-category DNS answer
+       is a C2 callback attempt from an internal host. -->
+  <rule id="100216" level="10">
+    <if_sid>81603</if_sid>
+    <field name="subtype" type="pcre2">^dns$</field>
+    <regex type="pcre2">botnetdomain=|botnetip=|catdesc="?(Malicious Websites|Phishing|Spam URLs)</regex>
+    <action type="pcre2">^(block|blocked|redirect)$</action>
+    <description>SocBlitz: DNS filter blocked $(srcip) resolving "$(qname)" ($(catdesc)$(botnetdomain)) - C2 / malicious callback attempt</description>
+    <mitre>
+      <id>T1071.004</id>
+      <id>T1568</id>
+    </mitre>
+    <group>dns_filter,botnet,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+  <rule id="100217" level="3">
+    <if_sid>81603</if_sid>
+    <field name="subtype" type="pcre2">^dns$</field>
+    <action type="pcre2">^(block|blocked|redirect)$</action>
+    <description>SocBlitz: DNS filter blocked $(srcip) resolving "$(qname)" ($(catdesc))</description>
+    <group>dns_filter,</group>
+  </rule>
+
+  <!-- Application control: botnet / proxy-avoidance categories. Stock puts
+       an ALLOWED botnet app at level 3 "App passed by firewall". -->
+  <rule id="100218" level="12">
+    <if_sid>81633</if_sid>
+    <field name="appcat" type="pcre2">(?i)^(Botnet|Proxy)$</field>
+    <description>SocBlitz: $(appcat) application "$(app)" ALLOWED - $(srcip) -> $(dstip):$(dstport) (action=$(action))</description>
+    <mitre>
+      <id>T1071</id>
+      <id>T1090</id>
+    </mitre>
+    <group>app_control,botnet,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+  <rule id="100219" level="8">
+    <if_sid>81634</if_sid>
+    <field name="appcat" type="pcre2">(?i)^(Botnet|Proxy)$</field>
+    <description>SocBlitz: $(appcat) application "$(app)" blocked - $(srcip) -> $(dstip):$(dstport)</description>
+    <mitre>
+      <id>T1071</id>
+      <id>T1090</id>
+    </mitre>
+    <group>app_control,botnet,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <!-- ===== F. Device health: stock has nothing for these (the 446xx
+       equivalents are unreachable for FortiGate syslog). ===== -->
+
+  <rule id="100222" level="10">
+    <if_sid>81603</if_sid>
+    <regex type="pcre2">(?i)conserve mode</regex>
+    <description>SocBlitz: FortiGate $(devname) entered conserve mode (memory exhausted) - traffic and UTM may be bypassed</description>
+    <group>system_error,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+  <rule id="100223" level="7">
+    <if_sid>81603</if_sid>
+    <field name="logdesc" type="pcre2">(?i)^(Device rebooted|System shutdown|Device shutdown)$</field>
+    <description>SocBlitz: FortiGate $(devname): $(logdesc) ($(reason))</description>
+    <group>system_shutdown,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+  <rule id="100224" level="8">
+    <if_sid>81603</if_sid>
+    <field name="logdesc" type="pcre2">(?i)^Interface status changed$</field>
+    <regex type="pcre2">(?i)status="?down|fstatus="?down</regex>
+    <description>SocBlitz: FortiGate $(devname): interface $(name) is DOWN</description>
+    <group>interface_down,pci_dss_10.6.1,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+  <rule id="100225" level="3">
+    <if_sid>81603</if_sid>
+    <field name="logdesc" type="pcre2">(?i)^Interface status changed$</field>
+    <description>SocBlitz: FortiGate $(devname): interface $(name) changed state ($(status))</description>
+    <group>interface_up,</group>
+  </rule>
+
+  <!-- ===== G. Inbound probing. Traffic logs are level 1 (81618) and are
+       still counted: 20 denied connections from one external address to
+       different destination ports within a minute = a port scan. ===== -->
+  <rule id="100227" level="8" frequency="20" timeframe="60" ignore="600">
+    <if_matched_sid>81618</if_matched_sid>
+    <action>deny</action>
+    <field name="srcintfrole" type="pcre2">^wan$</field>
+    <same_srcip />
+    <different_dstport />
+    <description>SocBlitz: port scan - $(srcip) ($(srccountry)) hit 20+ different ports on $(dstip) within a minute, all denied</description>
+    <mitre>
+      <id>T1046</id>
+    </mitre>
+    <group>recon,pci_dss_11.4,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_SI.4,tsc_CC6.1,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+</group>

@@ -1,0 +1,9 @@
+# ISO 3166-1 alpha-2 country codes treated as high-risk. Successful logins
+# (100621), failed logins (100622) and any other activity (100623) from these
+# are escalated. Edit to taste and re-run apply-tuning.sh.
+RU:Russia
+KP:North Korea
+IR:Iran
+CN:China
+BY:Belarus
+SY:Syria

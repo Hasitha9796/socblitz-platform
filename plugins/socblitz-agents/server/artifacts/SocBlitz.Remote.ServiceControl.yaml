@@ -1,0 +1,46 @@
+name: SocBlitz.Remote.ServiceControl
+author: SocBlitz
+description: |
+  Starts, stops or restarts one service (SocBlitz Agents service manager). The
+  service name is passed to the tool as an argument or environment
+  variable, never spliced into a command line.
+
+required_permissions:
+  - EXECVE
+
+parameters:
+  - name: Name
+    default: ""
+  - name: Action
+    default: restart
+    description: start | stop | restart
+  - name: PowerShellExe
+    default: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+
+sources:
+  - precondition: SELECT OS FROM info() WHERE OS = "windows"
+    query: |
+      LET Cmd <= get(item=dict(
+          start="Start-Service -Name $env:SOCBLITZ_SVC -ErrorAction Stop; (Get-Service -Name $env:SOCBLITZ_SVC).Status",
+          stop="Stop-Service -Name $env:SOCBLITZ_SVC -Force -ErrorAction Stop; (Get-Service -Name $env:SOCBLITZ_SVC).Status",
+          restart="Restart-Service -Name $env:SOCBLITZ_SVC -Force -ErrorAction Stop; (Get-Service -Name $env:SOCBLITZ_SVC).Status"),
+        member=Action)
+      SELECT Name, Action, Stdout, Stderr, ReturnCode
+      FROM execve(argv=[PowerShellExe, "-NoProfile", "-NonInteractive", "-Command", Cmd],
+                  env=dict(SOCBLITZ_SVC=Name), length=100000)
+      WHERE Cmd
+
+  - precondition: SELECT OS FROM info() WHERE OS = "linux"
+    query: |
+      SELECT Name, Action, Stdout, Stderr, ReturnCode
+      FROM execve(argv=["systemctl", Action, "--no-block", "--", Name], length=100000)
+      WHERE Action IN ("start", "stop", "restart")
+
+  - precondition: SELECT OS FROM info() WHERE OS = "darwin"
+    query: |
+      LET Argv <= if(condition=Action = "restart",
+                     then=["launchctl", "kickstart", "-k", "system/" + Name],
+                     else=["launchctl", Action, Name])
+      SELECT Name, Action, Stdout, Stderr, ReturnCode
+      FROM execve(argv=Argv, length=100000)
+      WHERE Action IN ("start", "stop", "restart")

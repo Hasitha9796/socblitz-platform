@@ -1,0 +1,125 @@
+<!--
+  SocBlitz noise reduction - stock rules that flood the dashboard with
+  routine, non-actionable events (measured 2026-10-12: ~12k of ~25k alerts/day).
+
+  Each rule is overwritten with its ORIGINAL match logic and only the level
+  changed to 2: the event is still decoded, children are still evaluated and
+  correlation lists are still fed, but it is below log_alert_level (3), so it
+  never reaches alerts.json, integratord or the indexer.
+
+  Rules here have no if_matched_sid / frequency dependants (checked against
+  ruleset/rules and etc/rules). To bring one back, delete its block and
+  re-run apply-tuning.sh.
+
+  Per-attempt brute-force atoms (60122, 5710, 5762, ...) are deliberately NOT
+  here: they feed 60204/5712/100010 and the GeoIP integration, which reads
+  alerts.json. They are kept out of the dashboard at index time instead
+  (index-filter/apply-index-filter.sh).
+-->
+
+<group name="windows,">
+
+  <!-- 4634 logoff - every interactive/RDP session end. ~3.8k/day -->
+  <rule id="67023" level="2" overwrite="yes">
+    <if_sid>60137</if_sid>
+    <field name="win.system.eventID">4634</field>
+    <field name="win.eventdata.logonType" negate="yes">3</field>
+    <description>Non service account logged off.</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- 4624 type 5 service logons by non-builtin accounts. ~3.8k/day -->
+  <rule id="67024" level="2" overwrite="yes">
+    <if_sid>60106</if_sid>
+    <field name="win.eventdata.logonType">5</field>
+    <field name="win.eventdata.targetUserSid" negate="yes">^S-1-5-18$|^S-1-5-19$|^S-1-5-20$</field>
+    <description>Service logon event registered from non standard service account.</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- 4672 - fires alongside every admin logon (the 4624 is what matters). ~3.8k/day -->
+  <rule id="67028" level="2" overwrite="yes">
+    <if_sid>60103</if_sid>
+    <field name="win.system.eventID">^4672$</field>
+    <field name="win.eventdata.subjectUserSid" negate="yes">^S-1-5-18$</field>
+    <description>Special privileges assigned to new logon.</description>
+    <mitre>
+      <id>T1484</id>
+    </mitre>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- DNS client timeouts - connectivity hiccups, not security. ~190/day -->
+  <rule id="61109" level="2" overwrite="yes">
+    <if_sid>61101</if_sid>
+    <field name="win.system.eventID">^1014$</field>
+    <field name="win.system.providerName">^Microsoft-Windows-DNS-Client$</field>
+    <description>Name resolution for the name $(win.eventdata.queryName) timed out</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- Windows licensing service heartbeat. ~45/day -->
+  <rule id="60642" level="2" overwrite="yes">
+    <if_sid>60640</if_sid>
+    <field name="win.system.eventID">^16384$</field>
+    <options>no_full_log</options>
+    <description>Software protection service scheduled successfully.</description>
+  </rule>
+
+</group>
+
+<group name="audit,">
+
+  <!-- Generic SELinux AVC - specific denials have their own rules. -->
+  <rule id="80730" level="2" overwrite="yes">
+    <if_sid>80700</if_sid>
+    <field name="audit.type">AVC</field>
+    <description>Auditd: SELinux permission check.</description>
+    <group>audit_selinux,gdpr_IV_30.1.g,gdpr_IV_35.7.d,hipaa_164.312.b,nist_800_53_AU.6,pci_dss_10.6.1,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+</group>
+
+<group name="pam,syslog,">
+
+  <!-- PAM session open/close - cron and sudo churn. The ssh/sudo rules that
+       carry the real signal (5715, 5402, ...) are untouched; 5501 keeps its
+       authentication_success group so 100012 still evaluates. -->
+  <rule id="5501" level="2" overwrite="yes">
+    <if_sid>5500</if_sid>
+    <match>session opened for user </match>
+    <description>PAM: Login session opened.</description>
+    <mitre>
+      <id>T1078</id>
+    </mitre>
+    <group>authentication_success,pci_dss_10.2.5,gpg13_7.8,gpg13_7.9,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+  <rule id="5502" level="2" overwrite="yes">
+    <if_sid>5500</if_sid>
+    <match>session closed for user </match>
+    <description>PAM: Login session closed.</description>
+    <group>pci_dss_10.2.5,gpg13_7.8,gpg13_7.9,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,tsc_CC6.8,tsc_CC7.2,tsc_CC7.3,</group>
+  </rule>
+
+</group>
+
+<group name="vulnerability-detector,">
+
+  <!-- Vulnerability inventory churn. Current state lives in
+       wazuh-states-vulnerabilities-* (what socblitzPatch reads), not in alerts. -->
+  <rule id="23502" level="2" overwrite="yes">
+      <if_sid>23501</if_sid>
+      <options>no_full_log</options>
+      <field name="vulnerability.status">Solved</field>
+      <description>The $(vulnerability.cve) that affected $(vulnerability.package.name) was solved due to an update in the agent or feed.</description>
+  </rule>
+
+  <rule id="23508" level="2" overwrite="yes">
+    <if_sid>23501</if_sid>
+    <options>no_full_log</options>
+    <field name="vulnerability.severity">-</field>
+    <description>$(vulnerability.cve) affects $(vulnerability.package.name) (Missing information, CVE awaiting analysis)</description>
+  </rule>
+
+</group>
