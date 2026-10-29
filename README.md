@@ -39,6 +39,8 @@ socblitz/
 │   ├── patch/                        # its source + Dockerized build (./build.sh)
 │   ├── socblitzSoc-*.zip                  # SOC Overview console, landing page after login
 │   ├── soc/                          # its source + Dockerized build (./build.sh)
+│   ├── socblitzAnalyst-*.zip              # AI Analyst: Claude-driven Tier-1 triage (ships disabled)
+│   ├── analyst/                      # its source + Dockerized build (./build.sh) + unit tests
 │   ├── install-plugins.sh            # idempotent, version-safe installer + branding patch
 │   └── README.md                     # what to do after a Wazuh upgrade
 ├── velociraptor/
@@ -58,6 +60,7 @@ socblitz/
     ├── socblitz-geoip-tuning.xml          # country/ASN/impossible-travel rules 100600-100699 (needs geoip/)
     ├── socblitz-ueba-tuning.xml           # UEBA risk/anomaly rules 100700-100719
     ├── socblitz-patch-tuning.xml          # patch job / SLA rules 100800-100819
+    ├── socblitz-analyst-tuning.xml        # AI Analyst audit rules 100500-100511
     ├── geoip/                        # custom-geoip integration + install-geoip.sh (run by the installer)
     ├── agent.conf.windows            # Windows agent collection profile (shared group agent.conf)
     ├── lists/                        # CDB lists: socblitz-trusted-ips, geo allowed/blocked countries, anonymizer ASNs
@@ -84,7 +87,7 @@ Discover. It follows the browser size (3/2/1 columns) and fills the window.
 (validated with `wazuh-analysisd -t` before the manager restarts, rolled back
 if rejected): Linux/SSH correlation and trusted-IP suppression, Windows
 re-levels and logon correlation, FortiGate decoders and detections, fleet
-monitoring, GeoIP (100600-100699), UEBA (100700-100719) and patch
+monitoring, AI Analyst audit (100500-100511), GeoIP (100600-100699), UEBA (100700-100719) and patch
 (100800-100819). See `tuning/README.md`.
 
 Stock Wazuh 4.x geolocates IPs only in the indexer, after the rules have run.
@@ -109,6 +112,20 @@ escalations are forwarded to the manager as Wazuh alerts (rules
 100700-100719; watchlisted entities always at level 12), and analysts can
 acknowledge anomalies and keep a watchlist. It works without GeoIP but is much
 sharper with it. See `plugins/ueba/README.md` for the scoring formula.
+
+## AI Analyst (dashboard)
+
+**SOC → AI Analyst** (`plugins/analyst`) is an autonomous Tier-1 analyst:
+it groups new alerts (level >= 7 by default) into incidents per rule + agent +
+source IP / user, investigates each with Claude (Anthropic API) using
+read-only tools (alert search, agent baseline, UEBA, GeoIP, threat intel,
+past decisions), closes false positives at high confidence, and opens or
+reuses a Case Management case for true positives, emailing the affected
+client through Case Management's SMTP relay. Shadow vs active mode, a
+never-auto-close level, hourly and daily budgets, and audit alerts
+100500-100511 (`tuning/socblitz-analyst-tuning.xml`). It ships disabled: set
+an Anthropic API key, map clients and configure SMTP first. See
+`plugins/analyst/README.md`.
 
 ## Vulnerability & Patch (dashboard)
 

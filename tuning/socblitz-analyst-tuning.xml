@@ -1,0 +1,125 @@
+<!--
+  SocBlitz AI analyst - IDs 100500-100519
+
+  The dashboard's socblitzAnalyst plugin (plugins/analyst) triages incidents with
+  Claude: closes false positives, opens cases for real threats and emails the
+  client. It forwards one JSON line {"socblitz_analyst": {...}} per decision to this
+  manager through the API (POST /events); the stock json decoder turns it into
+  socblitz_analyst.* fields and these rules make every AI decision a searchable,
+  auditable Wazuh alert.
+
+  socblitz_analyst.kind            closed | escalated | review | error | email_failed | feedback | config
+  socblitz_analyst.message         human summary
+  socblitz_analyst.incident_id     incident id (AI Analyst › Incidents)
+  socblitz_analyst.classification  true_positive | suspicious | benign | false_positive
+  socblitz_analyst.confidence      0-100          socblitz_analyst.severity  informational|low|medium|high|critical
+  socblitz_analyst.rule_id / .agent / .client / .case / .email (sent|skipped|failed) / .mode (active|shadow)
+  feedback:                   socblitz_analyst.label, .by, .agreed (true|false)
+
+  The analyst ignores alerts that carry data.socblitz_analyst (and data.socblitz_workflow),
+  so these can never be triaged in a loop.
+-->
+<group name="socblitz,socblitz_analyst,">
+
+  <rule id="100500" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="socblitz_analyst.kind">\.+</field>
+    <description>SocBlitz AI analyst event.</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Decisions ===== -->
+
+  <rule id="100501" level="3">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^closed$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_closed,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100502" level="5">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^review$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_review,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100503" level="6">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^escalated$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_escalated,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100504" level="8">
+    <if_sid>100503</if_sid>
+    <field name="socblitz_analyst.severity">^medium$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_escalated,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100505" level="11">
+    <if_sid>100503</if_sid>
+    <field name="socblitz_analyst.severity">^high$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_escalated,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100506" level="13">
+    <if_sid>100503</if_sid>
+    <field name="socblitz_analyst.severity">^critical$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_escalated,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Failures ===== -->
+
+  <rule id="100507" level="9">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^email_failed$</field>
+    <description>AI analyst: client email FAILED - $(socblitz_analyst.message)</description>
+    <group>ai_analyst_error,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100508" level="7">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^error$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_error,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Human feedback / configuration ===== -->
+
+  <rule id="100509" level="3">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^feedback$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_feedback,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100510" level="5">
+    <if_sid>100509</if_sid>
+    <field name="socblitz_analyst.agreed">^false$</field>
+    <description>AI analyst corrected: $(socblitz_analyst.message)</description>
+    <group>ai_analyst_feedback,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100511" level="5">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^config$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_config,</group>
+    <options>no_full_log</options>
+  </rule>
+
+</group>

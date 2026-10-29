@@ -1,0 +1,12 @@
+{
+  "id": "socblitzAnalyst",
+  "version": "1.0.1",
+  "opensearchDashboardsVersion": "2.19.5",
+  "server": true,
+  "ui": true,
+  "requiredPlugins": [
+    "navigation"
+  ],
+  "optionalPlugins": [],
+  "requiredBundles": []
+}

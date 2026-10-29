@@ -1,0 +1,24 @@
+{
+  "name": "socblitz-analyst",
+  "version": "1.0.1",
+  "description": "SocBlitz AI Analyst — an autonomous L1 SOC analyst for the Wazuh dashboard: groups new alerts into incidents, investigates each one with Claude and read-only SOC tools, closes false positives, opens cases for real threats and emails the affected client.",
+  "license": "Apache-2.0",
+  "main": "target/server/index.js",
+  "opensearchDashboards": {
+    "version": "2.19.5",
+    "templateVersion": "1.0.0"
+  },
+  "scripts": {
+    "build": "yarn plugin-helpers build",
+    "plugin-helpers": "node ../../scripts/plugin_helpers",
+    "osd": "node ../../scripts/osd"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "0.135.0",
+    "js-yaml": "^4.1.0"
+  },
+  "devDependencies": {},
+  "peerDependencies": {
+    "@osd/config-schema": "*"
+  }
+}
