@@ -4,7 +4,7 @@
 #
 # What changes: the receipt identifier in PackageInfo
 # (com.socblitz.pkg.socblitz-agent), and - for both Intel and Apple Silicon,
-# which Velociraptor publishes - the forensics client is added to the
+# which Digital Forensics publishes - the forensics client is added to the
 # package's Scripts archive with a postinstall hook that ad-hoc signs it and
 # runs `service install`. That copies it to /Library/Ossec/socblitz/socblitz-forensics
 # and loads the launchd daemon com.socblitz.socblitz-forensics (both from its
@@ -54,7 +54,7 @@ PY
       install -m 0755 "${bin}" "${scripts}/socblitz-forensics"
       cat >> "${scripts}/postinstall" <<'HOOK'
 
-# ---- SocBlitz Forensics (Velociraptor) endpoint service -------------------------
+# ---- SocBlitz Digital Forensics endpoint service -------------------------
 # Added by the SocBlitz Agent build. Failure here must not fail the agent install.
 SOCBLITZ_SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "${SOCBLITZ_SCRIPTS}/socblitz-forensics" ]; then

@@ -2,7 +2,7 @@
  * Scripts, jobs and job runs.
  *
  * A run takes a script and a target set, resolves the targets to Wazuh
- * agents, joins each agent to its Velociraptor client, collects
+ * agents, joins each agent to its Digital Forensics client, collects
  * SocBlitz.Remote.Exec on all of them at once and then polls the flows until
  * they finish (or the script's timeout passes). Progress is written to the
  * run document as it goes, so the UI can follow along and a dashboard
@@ -117,7 +117,7 @@ export class JobService {
     trigger: JobRun['trigger'];
     startedBy: string;
   }): Promise<JobRun> {
-    if (!this.remote || !this.forensics) throw new RemoteError('socblitzForensics (Velociraptor) is not available on this dashboard, so scripts cannot run', 503);
+    if (!this.remote || !this.forensics) throw new RemoteError('SocBlitz Digital Forensics is not available on this dashboard, so scripts cannot run', 503);
     const run: JobRun = {
       id: newId(),
       job_id: input.job?.id ?? '',
@@ -164,7 +164,7 @@ export class JobService {
     };
 
     try {
-      // 1. targets → agents → Velociraptor clients
+      // 1. targets → agents → Digital Forensics clients
       const agents = await this.resolveTargets({ targets });
       const clients = await forensics.vql.searchClients('', 20000);
       const joined = forensics.wazuh.correlate(

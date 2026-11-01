@@ -12,7 +12,7 @@ export const Artifacts = ({ api }: AppDeps) => {
   return (
     <>
       <EuiText size="s" color="subdued">
-        Every artifact the Velociraptor server knows — built-in and custom. Click one to read what it collects and which parameters it takes; run it from an endpoint page or as a hunt.
+        Every artifact the Digital Forensics server knows — built-in and custom. Click one to read what it collects and which parameters it takes; run it from an endpoint page or as a hunt.
       </EuiText>
       <EuiSpacer size="s" />
       <ErrorCallout error={error} />

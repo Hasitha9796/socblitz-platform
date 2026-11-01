@@ -1,5 +1,5 @@
 /*
- * Endpoint management over Velociraptor. Every operation is one of the
+ * Endpoint management over Digital Forensics. Every operation is one of the
  * SocBlitz.* artifacts in ../artifacts collected on a single client through
  * socblitzForensics' connection; user input travels as artifact parameters (the
  * artifacts pass it on as argv / env / file contents, never spliced into a
@@ -100,7 +100,7 @@ export class RemoteService {
       }
       this.artifactsInstalled = true;
       this.artifactsError = undefined;
-      this.logger.info(`socblitzAgents: registered ${files.length} SocBlitz.* artifacts on the Velociraptor server`);
+      this.logger.info(`socblitzAgents: registered ${files.length} SocBlitz.* artifacts on the Digital Forensics server`);
     } catch (e: any) {
       this.artifactsInstalled = false;
       this.artifactsError = e?.message ?? String(e);
@@ -111,7 +111,7 @@ export class RemoteService {
   /** Make sure artifacts are there before the first real use (start() may have raced the server). */
   private async ensureArtifacts() {
     if (!this.artifactsInstalled) await this.installArtifacts();
-    if (!this.artifactsInstalled) throw new RemoteError(`SocBlitz artifacts are not registered on the Velociraptor server: ${this.artifactsError}`, 503);
+    if (!this.artifactsInstalled) throw new RemoteError(`SocBlitz artifacts are not registered on the Digital Forensics server: ${this.artifactsError}`, 503);
   }
 
   // ---- endpoints ------------------------------------------------------
@@ -122,11 +122,11 @@ export class RemoteService {
 
   async client(clientId: string): Promise<RemoteClient> {
     const c = await this.forensics.vql.getClient(clientId);
-    if (!c) throw new RemoteError(`Velociraptor client ${clientId} not found`, 404);
+    if (!c) throw new RemoteError(`Digital Forensics client ${clientId} not found`, 404);
     return toRemoteClient(c);
   }
 
-  /** Wazuh agents (from wazuh-monitoring-*, through the caller's session) joined with Velociraptor clients. */
+  /** Wazuh agents (from wazuh-monitoring-*, through the caller's session) joined with Digital Forensics clients. */
   async endpoints(os: OpenSearchClient): Promise<RemoteEndpoint[]> {
     const [agents, clients] = await Promise.all([
       this.forensics.wazuh.listAgents(os),

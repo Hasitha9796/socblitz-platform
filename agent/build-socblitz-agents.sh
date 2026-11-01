@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Builds the white-labelled SocBlitz Agent packages for every platform Wazuh
-# documents an agent for, bundling the SocBlitz Forensics (Velociraptor) endpoint
+# documents an agent for, bundling the SocBlitz Digital Forensics endpoint
 # client wherever upstream publishes one for that architecture.
 #
 #   sudo ./build-socblitz-agents.sh                 # everything
@@ -11,10 +11,10 @@
 # Families: deb rpm windows macos solaris aix hpux
 #
 # Inputs  : official Wazuh agent packages (downloaded and cached in
-#           /var/cache/socblitz/wazuh-agents) + ../velociraptor/agent-bundle
+#           /var/cache/socblitz/wazuh-agents) + ../forensics-server/agent-bundle
 # Outputs : ./dist/ plus dist/MANIFEST.txt and dist/SHA256SUMS
 #
-# Run ../velociraptor/build-agent-bundle.sh first — the forensics client must
+# Run ../forensics-server/build-agent-bundle.sh first — the forensics client must
 # already carry this deployment's server config.
 set -euo pipefail
 
@@ -26,7 +26,7 @@ export WAZUH_VERSION WAZUH_REVISION SOCBLITZ_PKG_REVISION SOCBLITZ_NAME SOCBLITZ
 
 CACHE="${WAZUH_PKG_CACHE:-/var/cache/socblitz/wazuh-agents}"
 DIST="${SOCBLITZ_AGENT_DIST:-${HERE}/dist}"
-VR_BUNDLE="${VR_BUNDLE:-${HERE}/../velociraptor/agent-bundle}"
+VR_BUNDLE="${VR_BUNDLE:-${HERE}/../forensics-server/agent-bundle}"
 PAYLOAD_DIR="${HERE}/payload"
 BASE_URL="https://packages.wazuh.com/4.x"
 export DIST VR_BUNDLE PAYLOAD_DIR
@@ -79,7 +79,7 @@ if [[ "${1:-}" == "--list" ]]; then
   exit 0
 fi
 
-[[ -d "${VR_BUNDLE}" ]] || die "${VR_BUNDLE} not found — run ../velociraptor/build-agent-bundle.sh first."
+[[ -d "${VR_BUNDLE}" ]] || die "${VR_BUNDLE} not found — run ../forensics-server/build-agent-bundle.sh first."
 [[ $EUID -eq 0 ]] || warn "not running as root; rpm/tar ownership may be wrong in the output packages."
 
 need curl "apt-get install curl"

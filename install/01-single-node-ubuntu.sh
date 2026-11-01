@@ -67,6 +67,7 @@ INDEXER_PASSWORD="${ADMIN_PASSWORD}" bash "${SCRIPT_DIR}/configure-alerts-index.
 
 echo "== [4/5] Detection tuning: rules, lists + manager-level GeoIP enrichment =="
 # Every ../tuning/*-tuning.xml pack (Linux/SSH, Windows, FortiGate, monitor,
+# noise re-levels, Workflows 100400-100422, AI Analyst 100500-100511,
 # GeoIP 100600-100699, UEBA 100700-100719, patch 100800-100819) and the CDB
 # lists. install-geoip.sh also wires the custom-geoip integration (maxminddb,
 # GeoLite2 DBs from the indexer package, ossec.conf block) that the GeoIP
@@ -78,11 +79,28 @@ if ! bash "${SCRIPT_DIR}/../tuning/geoip/install-geoip.sh"; then
   bash "${SCRIPT_DIR}/../tuning/apply-tuning.sh"
 fi
 
+# Workflows (socblitzWorkflow): the API only accepts active-response commands that
+# ossec.conf registers, so the playbooks' block-IP / disable-account actions
+# need these timed AR blocks. They hang off a never-matching rule, so nothing
+# fires on its own. Validates the config and restarts the manager.
+if ! bash "${SCRIPT_DIR}/../tuning/workflow/install-workflow-ar.sh"; then
+  echo "Workflow active responses not registered (see above). Re-run: sudo ${SCRIPT_DIR}/../tuning/workflow/install-workflow-ar.sh" >&2
+fi
+
+# Index-time noise filter: keeps the per-attempt atoms (5710, 60122, ...) that
+# feed correlation and GeoIP out of the dashboard. Detection is unaffected;
+# only those low-level alert copies are not indexed.
+read -rp "Drop high-volume per-attempt alerts at index time (tuning/index-filter)? [Y/n] " ansf
+if [[ "${ansf:-Y}" =~ ^[Yy]$ ]]; then
+  bash "${SCRIPT_DIR}/../tuning/index-filter/apply-index-filter.sh" \
+    || echo "Index filter not applied (see above). Re-run: sudo ${SCRIPT_DIR}/../tuning/index-filter/apply-index-filter.sh" >&2
+fi
+
 echo "== [5/5] Applying SocBlitz dashboard branding + bundled plugins =="
-# Also installs and brands ../plugins/*.zip (case management, forensics, SocBlitz
-# agents, UEBA, patch, SOC overview), grants kibanaserver read on the custom
-# alerts index for UEBA, and makes the SOC overview the landing page — see
-# plugins/README.md
+# Also installs and brands ../plugins/*.zip (case management, Digital
+# Forensics, SocBlitz agents, UEBA, patch, SOC overview, Workflows, AI Analyst),
+# grants kibanaserver read on the custom alerts index for UEBA, and makes the
+# SOC overview the landing page — see plugins/README.md
 WAZUH_DASHBOARD_USER=admin WAZUH_DASHBOARD_PASSWORD="${ADMIN_PASSWORD}" \
   bash "${BRANDING_DIR}/apply-socblitz-branding.sh"
 
@@ -91,15 +109,18 @@ if [[ "${ans2:-Y}" =~ ^[Yy]$ ]]; then
   bash "${BRANDING_DIR}/install-modern-theme-proxy.sh"
 fi
 
-# Forensics: the socblitzForensics plugin was installed above; it needs a
-# Velociraptor server to talk to. Endpoints connect to it on :8000.
-read -rp "Install the Velociraptor server for the SocBlitz Forensics app on this host? [Y/n] " ans3
+# Digital Forensics: the socblitzForensics plugin was installed above; it needs a
+# Digital Forensics server to talk to. Endpoints connect to it on :8000.
+read -rp "Install the Digital Forensics server for the SocBlitz Digital Forensics app on this host? [Y/n] " ans3
 if [[ "${ans3:-Y}" =~ ^[Yy]$ ]]; then
-  bash "${SCRIPT_DIR}/../velociraptor/install-velociraptor-server.sh"
-  echo "Endpoint clients: sudo ${SCRIPT_DIR}/../velociraptor/build-agent-bundle.sh  (see velociraptor/README.md)"
+  bash "${SCRIPT_DIR}/../forensics-server/install-forensics-server.sh"
+  echo "Endpoint clients: sudo ${SCRIPT_DIR}/../forensics-server/build-agent-bundle.sh  (see forensics-server/README.md)"
 fi
 
 echo
 echo "Done. Dashboard: https://<this-host-ip>  (SocBlitz branding applied)"
+echo "AI Analyst ships disabled: add the Anthropic API key and map clients in"
+echo "AI Analyst > Settings / Clients, and set SMTP in Case Management > Settings"
+echo "for client notifications."
 echo "The apt hook installed by the branding step will re-apply branding"
 echo "automatically the next time you deliberately upgrade wazuh-dashboard."

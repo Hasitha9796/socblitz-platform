@@ -1,5 +1,5 @@
 /*
- * Endpoint operations over Velociraptor through the socblitzForensics contract:
+ * Endpoint operations over Digital Forensics through the socblitzForensics contract:
  * scan for available updates, install updates, reboot. Each one collects
  * SocBlitz.Patch.Exec on a single client with one of the scripts in ../scripts
  * as the artifact's `Script` parameter and a JSON `Args` document; the
@@ -59,7 +59,7 @@ export class RemoteService {
       if (!str(r.rows[0]?.name)) throw new Error(r.log || 'artifact_set returned nothing (does the API identity have ARTIFACT_WRITER?)');
       this.artifactInstalled = true;
       this.artifactError = undefined;
-      this.logger.info(`socblitzPatch: registered ${ARTIFACT} on the Velociraptor server`);
+      this.logger.info(`socblitzPatch: registered ${ARTIFACT} on the Digital Forensics server`);
     } catch (e: any) {
       this.artifactInstalled = false;
       this.artifactError = e?.message ?? String(e);
@@ -69,7 +69,7 @@ export class RemoteService {
 
   private async ensureArtifact() {
     if (!this.artifactInstalled) await this.installArtifact();
-    if (!this.artifactInstalled) throw new RemoteError(`${ARTIFACT} is not registered on the Velociraptor server: ${this.artifactError}`, 503);
+    if (!this.artifactInstalled) throw new RemoteError(`${ARTIFACT} is not registered on the Digital Forensics server: ${this.artifactError}`, 503);
   }
 
   private script(name: string): string {

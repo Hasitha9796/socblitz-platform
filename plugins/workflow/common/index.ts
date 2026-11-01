@@ -231,23 +231,23 @@ export const STEP_SPECS: StepSpec[] = [
   },
   {
     type: 'contain.isolate_host', label: 'Isolate host', category: 'Contain', icon: 'minusInCircle', effect: 'contain',
-    description: 'Network quarantine via SocBlitz Forensics (Velociraptor): only the Velociraptor server stays reachable.',
+    description: 'Network quarantine via SocBlitz Digital Forensics: only the Digital Forensics server stays reachable.',
     fields: [agentField(), { key: 'message', label: 'Message shown to the user', kind: 'text', default: 'This device was isolated by the SOC. Please contact IT.' }],
     outputs: ['client_id', 'flow_id'],
   },
   {
     type: 'contain.release_host', label: 'Release host', category: 'Contain', icon: 'plusInCircle', effect: 'contain',
-    description: 'Remove the Velociraptor network quarantine.',
+    description: 'Remove the Digital Forensics network quarantine.',
     fields: [agentField()],
     outputs: ['client_id', 'flow_id'],
   },
   {
     type: 'contain.collect_triage', label: 'Collect evidence', category: 'Contain', icon: 'inspect', effect: 'contain',
-    description: 'Start a Velociraptor collection (processes, network connections, logged-on users, autoruns) before anything is changed.',
+    description: 'Start a Digital Forensics collection (processes, network connections, logged-on users, autoruns) before anything is changed.',
     fields: [
       agentField(),
       { key: 'preset', label: 'Evidence', kind: 'select', default: 'triage', options: [{ value: 'triage', text: 'Live triage (processes, netstat, users)' }, { value: 'persistence', text: 'Persistence (autoruns, services, scheduled tasks)' }, { value: 'custom', text: 'Custom artifacts' }] },
-      { key: 'artifacts', label: 'Custom artifacts', kind: 'text', default: '', help: 'Comma-separated Velociraptor artifact names' },
+      { key: 'artifacts', label: 'Custom artifacts', kind: 'text', default: '', help: 'Comma-separated Digital Forensics artifact names' },
     ],
     outputs: ['client_id', 'flow_id', 'artifacts'],
   },

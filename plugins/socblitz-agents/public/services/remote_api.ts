@@ -12,7 +12,7 @@ const q = (o: Query) => Object.fromEntries(Object.entries(o).filter(([, v]) => v
 const qs = (o: Query) =>
   Object.entries(q(o)).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
 
-/** Typed client for this plugin's own server routes (everything Velociraptor-backed, plus scripts/jobs/monitoring). */
+/** Typed client for this plugin's own server routes (everything Digital Forensics-backed, plus scripts/jobs/monitoring). */
 export class RemoteApi {
   constructor(private readonly http: HttpSetup) {}
 

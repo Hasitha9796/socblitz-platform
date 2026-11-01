@@ -1,15 +1,15 @@
 # socblitzForensics — the "Forensics" dashboard app
 
-An OpenSearch Dashboards plugin that puts Velociraptor's DFIR capability in
+An OpenSearch Dashboards plugin that puts Digital Forensics's DFIR capability in
 the SocBlitz dashboard, under its own **SocBlitz Forensics** nav category:
 
-- **Overview** — fleet health: Velociraptor clients (total/online), Wazuh
+- **Overview** — fleet health: Digital Forensics clients (total/online), Wazuh
   agents with and without a forensics client, running hunts.
 - **Endpoints** — every Wazuh agent (from `wazuh-monitoring-*`) joined with
-  its Velociraptor client by hostname → FQDN → IP, so gaps in coverage are
+  its Digital Forensics client by hostname → FQDN → IP, so gaps in coverage are
   obvious. Per endpoint: collect artifacts, open.
 - **Endpoint** — details, labels (drive hunt targeting), one-click
-  **Quarantine / Release** (Velociraptor's `*.Remediation.Quarantine`
+  **Quarantine / Release** (Digital Forensics's `*.Remediation.Quarantine`
   artifacts), collection history.
 - **Collection** — live results table (searchable, sortable, per artifact),
   logs, uploaded files, raw flow record; cancel while running.
@@ -23,20 +23,20 @@ the SocBlitz dashboard, under its own **SocBlitz Forensics** nav category:
 
 ## Shared with SocBlitz Agents
 
-Since 1.1.0 this plugin exposes its Velociraptor connection as a **server
+Since 1.1.0 this plugin exposes its Digital Forensics connection as a **server
 setup contract** (`server/types.ts` → `SocBlitzForensicsPluginSetup`): the API
 client, the VQL operations and the Wazuh-agent join. The **socblitzAgents** plugin
 takes it as an optional dependency and builds its RMM endpoint-management
 features (remote shell, files, processes, services, script runs, resource
 monitoring) on top, so there is exactly one gRPC/mTLS API identity and
-connection to the Velociraptor server, owned here. Installing socblitzAgents is
+connection to the Digital Forensics server, owned here. Installing socblitzAgents is
 optional and does not change anything about the Forensics app.
 
-## How it talks to Velociraptor
+## How it talks to Digital Forensics
 
-Server side only, over Velociraptor's **gRPC API with mutual TLS** — the
+Server side only, over Digital Forensics's **gRPC API with mutual TLS** — the
 same channel `pyvelociraptor` uses. It reads the API client config the
-server generated (`/etc/socblitz/velociraptor/api.config.yaml` by
+server generated (`/etc/socblitz/forensics/api.config.yaml` by
 default), overrides the TLS name to `VelociraptorServer` as the API cert
 requires, and runs every operation as VQL through the single streaming
 `Query` RPC. `server/velociraptor/api.proto` is a minimal, field-number-exact
@@ -52,8 +52,8 @@ apply and no Wazuh API credentials are involved.
 ## Configuration (`/etc/wazuh-dashboard/opensearch_dashboards.yml`)
 
 ```yaml
-socblitz_forensics.apiConfigPath: /etc/socblitz/velociraptor/api.config.yaml  # default
-socblitz_forensics.orgId: ""                    # multi-org Velociraptor servers only
+socblitz_forensics.apiConfigPath: /etc/socblitz/forensics/api.config.yaml  # default
+socblitz_forensics.orgId: ""                    # multi-org Digital Forensics servers only
 socblitz_forensics.wazuhMonitoringPattern: wazuh-monitoring-*
 socblitz_forensics.queryTimeoutSeconds: 60
 socblitz_forensics.onlineThresholdSeconds: 300  # client shown offline after this silence
@@ -83,7 +83,7 @@ server/
   index.ts             config schema
   plugin.ts            wires the client + routes
   velociraptor/        gRPC client (client.ts) + minimal api.proto
-  services/vql.ts      every Velociraptor operation, as VQL
+  services/vql.ts      every Digital Forensics operation, as VQL
   services/wazuh_agents.ts  wazuh-monitoring-* reader + correlation
   routes/index.ts      REST API under /api/socblitz_forensics
 public/

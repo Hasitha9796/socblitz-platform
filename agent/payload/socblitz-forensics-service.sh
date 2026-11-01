@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs / removes the SocBlitz Forensics (Velociraptor) endpoint service on this
+# Installs / removes the SocBlitz Digital Forensics endpoint service on this
 # host. Shipped inside the SocBlitz Agent package at /var/ossec/socblitz and called from
 # the package's own post-install / pre-remove scripts.
 #

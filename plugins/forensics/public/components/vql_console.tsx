@@ -39,7 +39,7 @@ export const VqlConsole = ({ api, config }: AppDeps) => {
   return (
     <>
       <EuiText size="s" color="subdued">
-        Runs VQL on the Velociraptor <em>server</em> with the dashboard&apos;s API identity — the same power as the Velociraptor notebook. Server-side plugins only (clients, flows, hunts, artifacts, audit…); to run something on an endpoint, collect an artifact.
+        Runs VQL on the Digital Forensics <em>server</em> with the dashboard&apos;s API identity — the same power as the Digital Forensics notebook. Server-side plugins only (clients, flows, hunts, artifacts, audit…); to run something on an endpoint, collect an artifact.
       </EuiText>
       <EuiSpacer size="s" />
       <div>

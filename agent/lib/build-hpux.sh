@@ -2,7 +2,7 @@
 # Builds the SocBlitz Agent HP-UX archive. Upstream ships HP-UX as a plain
 # tarball of /var/ossec plus the /sbin/init.d service, installed with
 # `tar -xzf ... -C /`; there is no package metadata to rebrand and no
-# Velociraptor build for ia64, so the archive is re-emitted with the SocBlitz
+# Digital Forensics build for ia64, so the archive is re-emitted with the SocBlitz
 # name and a /var/ossec/socblitz/README explaining what it is. File contents,
 # owners and modes are exactly upstream.
 #

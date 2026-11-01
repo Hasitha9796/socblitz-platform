@@ -30,8 +30,8 @@ export const OverviewPage = ({ api, core }: AppDeps) => {
   const totalCves = Object.values(data.vulns).reduce((a, b) => a + b, 0);
   return (
     <>
-      {!st.forensics && <><EuiCallOut color="warning" iconType="alert" title="SocBlitz Forensics (Velociraptor) is not available">Vulnerability data still syncs from the detector, but endpoints cannot be scanned for updates, patched or rebooted until the socblitzForensics plugin is installed and its API connection configured.</EuiCallOut><EuiSpacer size="s" /></>}
-      {st.forensics && !st.artifact_ok && st.artifact_error && <><EuiCallOut color="warning" iconType="alert" title="The SocBlitz.Patch.Exec artifact is not registered on the Velociraptor server">{st.artifact_error}</EuiCallOut><EuiSpacer size="s" /></>}
+      {!st.forensics && <><EuiCallOut color="warning" iconType="alert" title="SocBlitz Digital Forensics is not available">Vulnerability data still syncs from the detector, but endpoints cannot be scanned for updates, patched or rebooted until the socblitzForensics plugin is installed and its API connection configured.</EuiCallOut><EuiSpacer size="s" /></>}
+      {st.forensics && !st.artifact_ok && st.artifact_error && <><EuiCallOut color="warning" iconType="alert" title="The SocBlitz.Patch.Exec artifact is not registered on the Digital Forensics server">{st.artifact_error}</EuiCallOut><EuiSpacer size="s" /></>}
       {st.last_sync_error && <><EuiCallOut color="warning" iconType="alert" title="The last vulnerability sync failed">{st.last_sync_error}</EuiCallOut><EuiSpacer size="s" /></>}
       {!st.last_sync && !st.last_sync_error && <><EuiCallOut color="primary" iconType="clock" title="First sync pending">The engine reads the vulnerability detector's index shortly after the dashboard starts{st.next_sync ? ` (in ${inFuture(st.next_sync)})` : ''}.</EuiCallOut><EuiSpacer size="s" /></>}
       <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false}>

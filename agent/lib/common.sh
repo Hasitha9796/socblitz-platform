@@ -20,8 +20,8 @@ fetch() {
 }
 
 # velociraptor_for <os> <arch> — path to the repacked client for a platform,
-# or empty when Velociraptor publishes no binary for it. The bundle is built by
-# ../velociraptor/build-agent-bundle.sh and already carries the server config.
+# or empty when Digital Forensics publishes no binary for it. The bundle is built by
+# ../forensics-server/build-agent-bundle.sh and already carries the server config.
 velociraptor_for() {
   local os="$1" arch="$2" f=""
   case "${os}/${arch}" in
@@ -39,7 +39,7 @@ velociraptor_for() {
 # stage_forensics <payload root> <os> <arch>
 # Drops the forensics client + its config under /var/ossec/socblitz (Unix layout) so
 # one SocBlitz Agent package carries both halves. Returns 1 when this platform has
-# no Velociraptor build, so callers can label the package accordingly.
+# no Digital Forensics build, so callers can label the package accordingly.
 stage_forensics() {
   local root="$1" os="$2" arch="$3"
   local bin; bin="$(velociraptor_for "${os}" "${arch}")"
@@ -63,7 +63,7 @@ forensics_postinst_hook() {
   case "${fmt}" in deb) guard='[ "$1" = "configure" ]' ;; *) guard='[ "$1" -ge 1 ]' ;; esac
   cat <<HOOK
 
-# ---- SocBlitz Forensics (Velociraptor) endpoint service -------------------------
+# ---- SocBlitz Digital Forensics endpoint service -------------------------
 # Added by the SocBlitz Agent build. Failure here must not fail the agent install.
 if ${guard} && [ -x /var/ossec/socblitz/socblitz-forensics-service.sh ]; then
     /var/ossec/socblitz/socblitz-forensics-service.sh install \\
@@ -77,7 +77,7 @@ forensics_prerm_hook() {
   case "${fmt}" in deb) guard='{ [ "$1" = "remove" ] || [ "$1" = "purge" ]; }' ;; *) guard='[ "$1" -eq 0 ]' ;; esac
   cat <<HOOK
 
-# ---- SocBlitz Forensics (Velociraptor) endpoint service -------------------------
+# ---- SocBlitz Digital Forensics endpoint service -------------------------
 if ${guard} && [ -x /var/ossec/socblitz/socblitz-forensics-service.sh ]; then
     /var/ossec/socblitz/socblitz-forensics-service.sh remove || true
 fi

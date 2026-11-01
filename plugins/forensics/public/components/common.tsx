@@ -17,7 +17,7 @@ import {
 } from '@elastic/eui';
 import type { QueryResult } from '../../common';
 
-/** Velociraptor timestamps are epoch microseconds. */
+/** Digital Forensics timestamps are epoch microseconds. */
 export const fromMicros = (us?: number) => (us && us > 0 ? new Date(us / 1000) : undefined);
 export const fmtTime = (us?: number) => {
   const d = fromMicros(us);

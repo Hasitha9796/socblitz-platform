@@ -1,22 +1,22 @@
-# Velociraptor for SocBlitz Forensics
+# Digital Forensics for SocBlitz Forensics
 
-[Velociraptor](https://docs.velociraptor.app/) is the DFIR engine behind the
+[Digital Forensics](https://docs.velociraptor.app/) is the DFIR engine behind the
 **Forensics** app in the SocBlitz dashboard (`plugins/forensics`). It has
 two halves:
 
 | Half | Where | Set up by |
 |---|---|---|
-| **Server** — enrols endpoints, stores what they collect, exposes the API the dashboard uses | the SocBlitz server (next to the Wazuh manager) | `install-velociraptor-server.sh` |
+| **Server** — enrols endpoints, stores what they collect, exposes the API the dashboard uses | the SocBlitz server (next to the Wazuh manager) | `install-forensics-server.sh` |
 | **Client** — a small agent on every endpoint that runs collections on request | every endpoint, shipped inside the rebuilt Wazuh agent | `build-agent-bundle.sh` → your agent rebuild |
 
 The dashboard never talks to endpoints directly: it sends VQL to the server
-over Velociraptor's gRPC API (mutual TLS, an `administrator` API identity
+over Digital Forensics's gRPC API (mutual TLS, an `administrator` API identity
 created just for the dashboard), and the server tasks the clients.
 
 ## 1. Server
 
 ```bash
-sudo ./install-velociraptor-server.sh
+sudo ./install-forensics-server.sh
 # optional overrides:
 #   VELOCIRAPTOR_PUBLIC_HOST=siem.example.com   # what endpoints connect to (default: this host's IP)
 #   VELOCIRAPTOR_API_BIND=0.0.0.0               # distributed install: dashboard on another host
@@ -32,7 +32,7 @@ It is idempotent. First run:
   `velociraptor`, datastore `/var/lib/velociraptor`, logs `/var/log/velociraptor`)
 - creates GUI user `admin` (password in `/etc/velociraptor/admin-password`)
 - writes the dashboard's API identity to
-  `/etc/socblitz/velociraptor/api.config.yaml` (readable by
+  `/etc/socblitz/forensics/api.config.yaml` (readable by
   `wazuh-dashboard`). That path is the plugin's default, so nothing has to be
   added to `opensearch_dashboards.yml`
 - opens `8000/tcp` in ufw if ufw is active, restarts `wazuh-dashboard`
@@ -49,7 +49,7 @@ re-derive `client.config.yaml`.
 
 1. Run the installer with `VELOCIRAPTOR_API_BIND=0.0.0.0` and firewall
    `8001/tcp` to the dashboard host only.
-2. Copy `/etc/socblitz/velociraptor/api.config.yaml` to the same path on
+2. Copy `/etc/socblitz/forensics/api.config.yaml` to the same path on
    the dashboard host, set `api_connection_string: <velociraptor-host>:8001`
    inside it, `chown root:wazuh-dashboard` + `chmod 640`, restart
    `wazuh-dashboard`.
@@ -83,7 +83,7 @@ backward compatible with older clients); redeploy at your pace.
 packages with this bundle inside** (see `../agent/README.md`). The notes
 below explain the packaging approach it implements, for reference.
 
-The Wazuh agent and the Velociraptor client are independent services that
+The Wazuh agent and the Digital Forensics client are independent services that
 happen to be installed together; nothing in either needs to know about the
 other. So the rebuild is packaging, not code:
 
@@ -114,7 +114,7 @@ under **Forensics → Endpoints** next to its Wazuh agent (matched by
 hostname, then FQDN, then IP).
 
 **Wazuh-side niceties (optional)** — collect the client's own log with a
-`<localfile>` in `ossec.conf` (`%ProgramFiles%\Velociraptor\Velociraptor.log`
+`<localfile>` in `ossec.conf` (`%ProgramFiles%\Digital Forensics\Digital Forensics.log`
 on Windows, journald unit `velociraptor_client` on Linux), and add the
 service to your SCA/rootcheck baselines so a stopped forensics client raises
 an alert.
@@ -122,11 +122,11 @@ an alert.
 ## Upgrading
 
 1. Change `VELOCIRAPTOR_VERSION` in `velociraptor-version.env`.
-2. `sudo ./install-velociraptor-server.sh` (keeps config, certs, users, data).
+2. `sudo ./install-forensics-server.sh` (keeps config, certs, users, data).
 3. `sudo ./build-agent-bundle.sh` and roll the new bundle into the next agent
    release.
 
 The dashboard plugin only uses stable server-side VQL plugins (`clients`,
 `flows`, `hunts`, `artifact_definitions`, `source`, `collect_client`,
 `hunt`, `label`) and speaks a minimal, field-number-exact subset of the API
-proto, so minor Velociraptor releases don't need a plugin rebuild.
+proto, so minor Digital Forensics releases don't need a plugin rebuild.

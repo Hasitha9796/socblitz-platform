@@ -100,10 +100,10 @@ export const PctBadge = ({ pct, threshold }: { pct?: number; threshold?: number 
   pct === undefined || pct === null || isNaN(pct) ? <EuiText size="xs" color="subdued">—</EuiText>
     : <EuiBadge color={pctColor(pct, threshold)}>{Math.round(pct)}%</EuiBadge>;
 
-/** Shown in place of a page when Velociraptor-backed features are unavailable. */
+/** Shown in place of a page when Digital Forensics-backed features are unavailable. */
 export const Unavailable = ({ reason, title = 'Endpoint management is unavailable' }: { reason?: string; title?: string }) => (
   <EuiCallOut title={title} color="warning" iconType="help">
-    <p>{reason || 'The socblitzForensics plugin and a configured Velociraptor server are required for this feature.'}</p>
+    <p>{reason || 'The socblitzForensics plugin and a configured Digital Forensics server are required for this feature.'}</p>
     <p>
       Remote shell, files, processes, services, scripts and monitoring all run over the SocBlitz Forensics client that ships inside the
       SocBlitz Agent package — install the <code>socblitzForensics</code> plugin and complete <em>Forensics → Setup</em>, and this page comes alive.

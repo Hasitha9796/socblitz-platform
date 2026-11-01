@@ -1,5 +1,5 @@
 /*
- * Everything the plugin asks Velociraptor for, as VQL.
+ * Everything the plugin asks Digital Forensics for, as VQL.
  *
  * User input never gets spliced into a query string: it travels in the
  * query's `env` (string key/values) and is read back inside VQL by name, with
@@ -14,7 +14,7 @@ import type { VelociraptorClient } from '../velociraptor/client';
 import type { VrClient, VrFlow, VrArtifact, VrHunt, QueryResult } from '../../common';
 
 const num = (v: unknown): number => (typeof v === 'number' ? v : Number(v) || 0);
-// Velociraptor mixes units: most timestamps are epoch microseconds, but e.g.
+// Digital Forensics mixes units: most timestamps are epoch microseconds, but e.g.
 // clients().first_seen_at is seconds. Normalise everything to microseconds
 // by magnitude so the UI can treat them uniformly.
 const micros = (v: unknown): number => {
@@ -26,6 +26,10 @@ const micros = (v: unknown): number => {
 };
 const str = (v: unknown): string => (v === undefined || v === null ? '' : String(v));
 const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+// Built-in artifact descriptions and flow log lines name the upstream engine;
+// the dashboard only ever calls it Digital Forensics. Prose only — VQL, paths
+// and result rows are passed through untouched.
+const brand = (v: unknown): string => str(v).replace(/\bVelociraptor\b/g, 'Digital Forensics');
 
 /**
  * The API reports a flow as WAITING (queued, client not yet reached), then
@@ -88,7 +92,7 @@ export class VqlService {
   async searchClients(search = '', limit = 5000): Promise<VrClient[]> {
     const n = Math.max(1, Math.min(limit, 20000));
     // clients() with no search lists the whole fleet; with one it uses
-    // Velociraptor's own search index (host:, label:, ip:, client id...).
+    // Digital Forensics's own search index (host:, label:, ip:, client id...).
     const r = await this.vr.query(
       search
         ? `SELECT client_id, os_info, last_seen_at, first_seen_at, last_ip, labels, agent_information
@@ -182,7 +186,7 @@ export class VqlService {
     const flow = (r.rows[0]?.flow ?? {}) as any;
     const flowId = str(flow.flow_id ?? flow.session_id);
     if (!flowId) {
-      throw new Error(`Velociraptor did not return a flow id${r.log ? `: ${r.log}` : ''}`);
+      throw new Error(`Digital Forensics did not return a flow id${r.log ? `: ${r.log}` : ''}`);
     }
     return { flow_id: flowId, raw: flow };
   }
@@ -202,10 +206,11 @@ export class VqlService {
   }
 
   async flowLogs(clientId: string, flowId: string, limit = 500): Promise<QueryResult> {
-    return this.vr.query(`SELECT * FROM flow_logs(client_id=SocBlitzClientId, flow_id=SocBlitzFlowId) LIMIT ${limit}`, {
+    const r = await this.vr.query(`SELECT * FROM flow_logs(client_id=SocBlitzClientId, flow_id=SocBlitzFlowId) LIMIT ${limit}`, {
       env: { SocBlitzClientId: clientId, SocBlitzFlowId: flowId },
       maxRows: limit,
     });
+    return { ...r, rows: r.rows.map((row: any) => (typeof row.message === 'string' ? { ...row, message: brand(row.message) } : row)) };
   }
 
   async flowUploads(clientId: string, flowId: string, limit = 500): Promise<QueryResult> {
@@ -226,13 +231,13 @@ export class VqlService {
     );
     return r.rows.map((row: any) => ({
       name: str(row.name),
-      description: str(row.description),
+      description: brand(row.description),
       type: str(row.type) || 'client',
       author: str(row.author),
       parameters: Array.isArray(row.parameters)
         ? row.parameters.map((p: any) => ({
             name: str(p.name),
-            description: str(p.description),
+            description: brand(p.description),
             default: str(p.default),
             type: str(p.type),
           }))
@@ -318,7 +323,7 @@ export class VqlService {
     );
     const hunt = (r.rows[0]?.hunt ?? {}) as any;
     const huntId = str(hunt.hunt_id ?? hunt.SocBlitzHuntId);
-    if (!huntId) throw new Error(`Velociraptor did not return a hunt id${r.log ? `: ${r.log}` : ''}`);
+    if (!huntId) throw new Error(`Digital Forensics did not return a hunt id${r.log ? `: ${r.log}` : ''}`);
     return { hunt_id: huntId, raw: hunt };
   }
 
@@ -347,11 +352,11 @@ export class VqlService {
 
   // ---- remediation ----------------------------------------------------
 
-  /** Network-quarantine (or release) an endpoint with Velociraptor's built-in remediation artifacts. */
+  /** Network-quarantine (or release) an endpoint with Digital Forensics's built-in remediation artifacts. */
   async quarantine(client: VrClient, enable: boolean, message?: string): Promise<{ flow_id: string }> {
     // Windows/Linux/MacOS.Remediation.Quarantine all take RemovePolicy and
     // MessageBox (checked against 0.77): the policy only allows traffic to
-    // the Velociraptor server, so the endpoint stays reachable for forensics.
+    // the Digital Forensics server, so the endpoint stays reachable for forensics.
     const os = client.os.toLowerCase();
     const byOs: Record<string, string> = {
       windows: 'Windows.Remediation.Quarantine',

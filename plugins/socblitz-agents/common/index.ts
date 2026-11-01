@@ -56,12 +56,12 @@ export interface PackagesResponse {
 
 // ---------------------------------------------------------------------------
 // Endpoint management (remote shell / files / processes / services), scripts,
-// jobs and monitoring. Everything below travels over Velociraptor through the
+// jobs and monitoring. Everything below travels over Digital Forensics through the
 // socblitzForensics plugin (an optional dependency); Wazuh syscollector inventory
 // is read by the browser through the wazuh proxy and needs no types here.
 // ---------------------------------------------------------------------------
 
-/** Artifacts the plugin registers on the Velociraptor server (server/artifacts/*.yaml). */
+/** Artifacts the plugin registers on the Digital Forensics server (server/artifacts/*.yaml). */
 export const ARTIFACT = {
   exec: 'SocBlitz.Remote.Exec',
   ls: 'SocBlitz.Remote.Ls',
@@ -100,7 +100,7 @@ export interface RemoteStatus {
   scheduler: boolean;
 }
 
-/** A Velociraptor client, as far as this app needs to know. */
+/** A Digital Forensics client, as far as this app needs to know. */
 export interface RemoteClient {
   client_id: string;
   hostname: string;
@@ -113,7 +113,7 @@ export interface RemoteClient {
   agent_version: string;
 }
 
-/** A Wazuh agent joined with its Velociraptor client (hostname → fqdn → ip). */
+/** A Wazuh agent joined with its Digital Forensics client (hostname → fqdn → ip). */
 export interface RemoteEndpoint {
   agent_id?: string;
   hostname: string;

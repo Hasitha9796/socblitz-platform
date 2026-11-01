@@ -49,7 +49,7 @@ const shortHost = (h: string) => h.trim().toLowerCase().split('.')[0];
 const bareIp = (ip: string) => ip.trim().replace(/:\d+$/, '').replace(/\/\d+$/, '');
 
 /**
- * Join Wazuh agents with Velociraptor clients. A Wazuh agent's name is its
+ * Join Wazuh agents with Digital Forensics clients. A Wazuh agent's name is its
  * hostname unless the operator chose otherwise, so hostname wins, then the
  * FQDN's first label, then the last IP either side reported.
  */

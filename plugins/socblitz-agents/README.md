@@ -50,7 +50,7 @@ Three back ends, each with the credentials it should have and nothing more:
 1. **Wazuh manager API, in the browser**, through the wazuh plugin's own
    `/api/request` proxy (agents, groups, `agent.conf`, syscollector
    inventory) — same path the stock UI uses, under the logged-in user's RBAC.
-2. **Velociraptor**, server-side, through the **socblitzForensics** plugin. That
+2. **Digital Forensics**, server-side, through the **socblitzForensics** plugin. That
    plugin owns the single gRPC/mTLS API connection this dashboard has; it is
    an *optional* dependency here, exposed as a server setup contract
    (`plugins/forensics/server/types.ts`). Everything endpoint-level — remote
@@ -75,12 +75,12 @@ the stock Wazuh security config grants the dashboard's internal user
 nothing else, so the scheduler — which has no user session — can read and
 write without any change to the security configuration.
 
-## Server-side endpoint operations (Velociraptor artifacts)
+## Server-side endpoint operations (Digital Forensics artifacts)
 
-`server/artifacts/*.yaml` are registered on the Velociraptor server at plugin
+`server/artifacts/*.yaml` are registered on the Digital Forensics server at plugin
 start (and re-registered on demand); an upgraded plugin ships its own
 versions. They are cross-platform (Windows / Linux / macOS) and were verified
-against Velociraptor 0.77:
+against Digital Forensics 0.77:
 
 | Artifact | Used by |
 |---|---|
@@ -140,5 +140,5 @@ sudo ../install-plugins.sh
 ```
 
 Requires **socblitzForensics ≥ 1.1.1** for the endpoint-management features (it
-exposes the Velociraptor contract this plugin consumes). Both build the same
+exposes the Digital Forensics contract this plugin consumes). Both build the same
 way; install order doesn't matter.

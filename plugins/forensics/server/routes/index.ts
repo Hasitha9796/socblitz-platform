@@ -9,7 +9,7 @@ const P = API_BASE;
 
 export function defineRoutes({ router, logger, config, velociraptor, vql }: RouteDeps) {
 
-  /** Run a handler, turning Velociraptor/transport errors into clean JSON errors. */
+  /** Run a handler, turning Digital Forensics/transport errors into clean JSON errors. */
   const guard = async (response: OpenSearchDashboardsResponseFactory, fn: () => Promise<unknown>) => {
     try {
       return response.ok({ body: await fn() });
@@ -56,7 +56,7 @@ export function defineRoutes({ router, logger, config, velociraptor, vql }: Rout
     return response.ok({ body: status });
   });
 
-  // ---- endpoints (Wazuh agents ⨝ Velociraptor clients) ----------------
+  // ---- endpoints (Wazuh agents ⨝ Digital Forensics clients) ----------------
   router.get({ path: `${P}/endpoints`, validate: false }, async (context, request, response) =>
     guard(response, async () => {
       const osClient = context.core.opensearch.client.asCurrentUser;

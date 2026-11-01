@@ -75,7 +75,7 @@ export const OverviewPage = ({ api }: { api: WorkflowApi; core: CoreStart }) => 
                 <EuiHealth color={s.paused ? 'danger' : s.started ? 'success' : 'subdued'}>{s.paused ? 'paused' : s.started ? 'running' : 'starting'}{s.scheduler ? '' : ' (scheduler off on this node)'}</EuiHealth><br />
                 <EuiHealth color={s.manager.ok ? 'success' : 'danger'}>Wazuh API {s.manager.ok ? 'ok' : s.manager.error}</EuiHealth><br />
                 <EuiHealth color={s.cases.ok ? 'success' : 'warning'}>Case Management {s.cases.ok ? 'ok' : 'not reachable'}</EuiHealth><br />
-                <EuiHealth color={s.forensics ? 'success' : 'warning'}>Forensics (Velociraptor) {s.forensics ? 'ok' : 'not configured'}</EuiHealth><br />
+                <EuiHealth color={s.forensics ? 'success' : 'warning'}>Digital Forensics {s.forensics ? 'ok' : 'not configured'}</EuiHealth><br />
                 <EuiText size="xs" color="subdued">Alerts {s.alerts_pattern} · last poll {ago(s.last_poll_at)}{s.last_poll_error ? ` · ${s.last_poll_error}` : ''}</EuiText>
               </EuiText>
             )}

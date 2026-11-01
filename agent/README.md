@@ -2,11 +2,11 @@
 
 `build-socblitz-agents.sh` turns the official Wazuh agent packages into
 **SocBlitz Agent** packages for every platform Wazuh documents an agent for, and
-bundles the SocBlitz Forensics (Velociraptor) endpoint client wherever upstream
+bundles the SocBlitz Digital Forensics endpoint client wherever upstream
 publishes one for that architecture.
 
 ```bash
-sudo ../velociraptor/build-agent-bundle.sh   # once: forensics client for THIS server
+sudo ../forensics-server/build-agent-bundle.sh   # once: forensics client for THIS server
 sudo ./build-socblitz-agents.sh                   # -> ./dist (17 packages)
 sudo ./publish-packages.sh                   # serve them + point the dashboard at them
 ./build-socblitz-agents.sh --list                 # what would be built, and where forensics lands
@@ -30,7 +30,7 @@ packages and generates the exact install command per platform.
 | AIX | `socblitz-agent-<ver>.aix.ppc.rpm` | — |
 | HP-UX | `socblitz-agent-<ver>-hpux-11v3-ia64.tar.gz` | — |
 
-"—" means Velociraptor publishes no client binary for that architecture
+"—" means Digital Forensics publishes no client binary for that architecture
 (it builds for linux amd64/arm64, windows 386/amd64 and darwin amd64/arm64
 only). Those packages are still fully white-labelled; the endpoint simply
 gets the agent without live forensics. The build prints which is which, and

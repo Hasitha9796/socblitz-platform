@@ -9,7 +9,7 @@ description: |
   multi-line content, quoting and here-docs behave exactly as they would
   from disk. The file is removed when the collection ends.
 
-  Velociraptor runs as SYSTEM / root, so the script does too. The artifact
+  Digital Forensics runs as SYSTEM / root, so the script does too. The artifact
   requires the EXECVE permission and is only available to API identities
   with the administrator role.
 

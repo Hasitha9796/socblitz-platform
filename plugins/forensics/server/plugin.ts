@@ -37,7 +37,7 @@ export class SocBlitzForensicsPlugin implements Plugin<SocBlitzForensicsPluginSe
     );
     if (!this.velociraptor.isConfigured()) {
       this.logger.warn(
-        `socblitzForensics: no Velociraptor API config at ${config.apiConfigPath} — the Forensics app will show setup instructions until one exists.`
+        `socblitzForensics: no Digital Forensics API config at ${config.apiConfigPath} — the Forensics app will show setup instructions until one exists.`
       );
     }
     const vql = new VqlService(this.velociraptor, config.onlineThresholdSeconds);

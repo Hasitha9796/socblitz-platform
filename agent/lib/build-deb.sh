@@ -58,7 +58,7 @@ for line in open(path):
 
 wrapped = '\n'.join(' ' + l for l in __import__('textwrap').wrap(body, 72))
 extra = "" if forensics == "yes" else \
-    "\n .\n No forensics client is bundled for this architecture (upstream\n Velociraptor publishes no build for it); the agent is unaffected."
+    "\n .\n No forensics client is bundled for this architecture (upstream\n Digital Forensics publishes no build for it); the agent is unaffected."
 
 fields['Package']     = name + '\n'
 fields['Version']     = ver + '\n'

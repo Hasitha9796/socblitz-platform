@@ -6,7 +6,7 @@ import type { WazuhAgent, VrClient, Endpoint } from '../common';
 
 /**
  * What other dashboard plugins get from `plugins.socblitzForensics` in their
- * server-side setup(): the one Velociraptor API connection this dashboard
+ * server-side setup(): the one Digital Forensics API connection this dashboard
  * holds, the VQL operations built on it, and the Wazuh-agent join. socblitzAgents
  * uses this for its Remote / Scripts / Monitoring features so there is a
  * single API identity and gRPC channel to the server, owned here.

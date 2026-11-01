@@ -59,7 +59,7 @@ export const ForensicsApp = ({ history, ...deps }: AppDeps & { history: History 
           pageTitle={PLUGIN_NAME}
           description={
             <EuiText size="s" color="subdued">
-              Live digital forensics and incident response on your endpoints, powered by Velociraptor and correlated with your Wazuh agents.
+              Live digital forensics and incident response on your endpoints, powered by the SocBlitz Digital Forensics engine and correlated with your Wazuh agents.
             </EuiText>
           }
           bottomBorder

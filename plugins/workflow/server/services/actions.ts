@@ -76,12 +76,12 @@ function accountProtected(env: ExecEnv, user: string): boolean {
 
 async function vrClient(env: ExecEnv, a: ManagerAgent): Promise<VrClientInfo> {
   const f = env.forensics;
-  if (!f || !f.velociraptor.isConfigured()) throw new Error('SocBlitz Forensics (Velociraptor) is not installed or not configured on this dashboard');
+  if (!f || !f.velociraptor.isConfigured()) throw new Error('SocBlitz Digital Forensics is not installed or not configured on this dashboard');
   const agents = await f.wazuh.listAgents(env.client);
   const clients = await f.vql.searchClients('', 5000);
   const joined = f.wazuh.correlate(agents, clients);
   const hit = joined.find((e) => e.wazuh?.id === a.id && e.velociraptor) ?? joined.find((e) => e.hostname.toLowerCase() === a.name.toLowerCase() && e.velociraptor);
-  if (!hit?.velociraptor) throw new Error(`${a.name} has no Velociraptor client`);
+  if (!hit?.velociraptor) throw new Error(`${a.name} has no Digital Forensics client`);
   return hit.velociraptor;
 }
 
@@ -413,7 +413,7 @@ async function quarantine(p: Record<string, any>, env: ExecEnv, enable: boolean)
   const { flow_id } = await env.forensics!.vql.collect(c.client_id, [artifact], params, { urgent: true, timeout: 300 });
   out.flow_id = flow_id;
   out.status = enable ? 'isolated' : 'released';
-  await env.audit('containment', `${enable ? 'Isolated' : 'Released'} ${a.name} (Velociraptor flow ${flow_id})`, { action: verb });
+  await env.audit('containment', `${enable ? 'Isolated' : 'Released'} ${a.name} (Digital Forensics flow ${flow_id})`, { action: verb });
   return ok(`${enable ? 'Isolating' : 'Releasing'} ${a.name} — flow ${flow_id}${c.online ? '' : ' (queued: client offline)'}`, out);
 }
 

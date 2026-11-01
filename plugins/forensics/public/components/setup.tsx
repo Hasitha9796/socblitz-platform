@@ -17,7 +17,7 @@ export const Setup = ({ api }: AppDeps) => {
         {s ? (
           <>
             {s.connected ? (
-              <EuiCallOut color="success" iconType="check" size="s" title={`Connected to Velociraptor ${s.server_version ?? ''} at ${s.api_endpoint}`} />
+              <EuiCallOut color="success" iconType="check" size="s" title={`Connected to Digital Forensics ${s.server_version ?? ''} at ${s.api_endpoint}`} />
             ) : s.configured ? (
               <EuiCallOut color="danger" iconType="alert" size="s" title="API config found but the server can't be reached">
                 <p>{s.error}</p>
@@ -46,14 +46,14 @@ export const Setup = ({ api }: AppDeps) => {
       <EuiSteps
         steps={[
           {
-            title: 'Install the Velociraptor server next to the Wazuh manager',
+            title: 'Install the Digital Forensics server next to the Wazuh manager',
             children: (
               <EuiText size="s">
                 <p>On the SocBlitz server, from the install repo:</p>
-                <EuiCodeBlock language="bash" isCopyable>{`sudo ./velociraptor/install-velociraptor-server.sh`}</EuiCodeBlock>
+                <EuiCodeBlock language="bash" isCopyable>{`sudo ./forensics-server/install-forensics-server.sh`}</EuiCodeBlock>
                 <p>
-                  It downloads the pinned Velociraptor release, generates the server config (clients on <code>:8000</code>, API on <code>127.0.0.1:8001</code>, GUI on <code>127.0.0.1:8889</code>), installs a systemd
-                  service, creates an admin GUI user, and writes the API client config this dashboard reads to <code>/etc/socblitz/velociraptor/api.config.yaml</code>.
+                  It downloads the pinned Digital Forensics release, generates the server config (clients on <code>:8000</code>, API on <code>127.0.0.1:8001</code>, GUI on <code>127.0.0.1:8889</code>), installs a systemd
+                  service, creates an admin GUI user, and writes the API client config this dashboard reads to <code>/etc/socblitz/forensics/api.config.yaml</code>.
                 </p>
               </EuiText>
             ),
@@ -63,9 +63,9 @@ export const Setup = ({ api }: AppDeps) => {
             children: (
               <EuiText size="s">
                 <EuiCodeBlock language="yaml" isCopyable>{`# /etc/wazuh-dashboard/opensearch_dashboards.yml
-socblitz_forensics.apiConfigPath: /etc/socblitz/velociraptor/api.config.yaml`}</EuiCodeBlock>
+socblitz_forensics.apiConfigPath: /etc/socblitz/forensics/api.config.yaml`}</EuiCodeBlock>
                 <p>
-                  On a distributed install, copy the api.config.yaml from the Velociraptor host to the dashboard host and change <code>api_connection_string</code> in it to the Velociraptor host&apos;s
+                  On a distributed install, copy the api.config.yaml from the Digital Forensics host to the dashboard host and change <code>api_connection_string</code> in it to the Digital Forensics host&apos;s
                   address (the API port must then listen on a reachable interface). Restart <code>wazuh-dashboard</code>.
                 </p>
               </EuiText>
@@ -75,10 +75,10 @@ socblitz_forensics.apiConfigPath: /etc/socblitz/velociraptor/api.config.yaml`}</
             title: 'Build the endpoint bundle and rebuild the Wazuh agent with it',
             children: (
               <EuiText size="s">
-                <EuiCodeBlock language="bash" isCopyable>{`sudo ./velociraptor/build-agent-bundle.sh`}</EuiCodeBlock>
+                <EuiCodeBlock language="bash" isCopyable>{`sudo ./forensics-server/build-agent-bundle.sh`}</EuiCodeBlock>
                 <p>
-                  That repacks the official Velociraptor client binaries for Windows, Linux and macOS with <em>this</em> server&apos;s client config embedded, into{' '}
-                  <code>velociraptor/agent-bundle/</code>. Ship them inside your Wazuh agent package so every endpoint gets both — see <code>velociraptor/README.md</code> for the
+                  That repacks the official Digital Forensics client binaries for Windows, Linux and macOS with <em>this</em> server&apos;s client config embedded, into{' '}
+                  <code>forensics-server/agent-bundle/</code>. Ship them inside your Wazuh agent package so every endpoint gets both — see <code>forensics-server/README.md</code> for the
                   MSI/deb/rpm/pkg packaging notes and the service names. Once an endpoint enrols, it shows up next to its Wazuh agent under Endpoints.
                 </p>
               </EuiText>

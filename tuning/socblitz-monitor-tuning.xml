@@ -3,7 +3,7 @@
   threshold breaches reported by the SocBlitz Agents "Monitoring" feature.
 
   Where the events come from: the dashboard's socblitzAgents plugin samples every
-  endpoint through its SocBlitz Forensics (Velociraptor) client (artifact
+  endpoint through its SocBlitz Digital Forensics client (artifact
   SocBlitz.Monitor.Stats), compares each sample with the thresholds set in the UI,
   and forwards a breach/recovery to this manager via the API POST /events as
   a JSON line {"socblitz": {...}}. The stock `json` decoder turns that into

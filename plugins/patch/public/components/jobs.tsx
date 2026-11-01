@@ -104,7 +104,7 @@ const JobsList = ({ api, core }: AppDeps) => {
       <EuiFlexGroup alignItems="center"><EuiFlexItem><EuiText size="s" color="subdued">A job installs a selection of updates on a target set, on a schedule or on demand, and reboots according to its policy. Runs record exactly what each host was asked for and what happened.</EuiText></EuiFlexItem>
         {status?.can_write && <EuiFlexItem grow={false}><EuiButton fill size="s" iconType="plusInCircle" onClick={() => setEditing(null)}>New job</EuiButton></EuiFlexItem>}</EuiFlexGroup>
       <EuiSpacer size="s" />
-      {!status?.forensics && <><EuiCallOut size="s" color="warning" title="Jobs cannot run without SocBlitz Forensics (Velociraptor)" /><EuiSpacer size="s" /></>}
+      {!status?.forensics && <><EuiCallOut size="s" color="warning" title="Jobs cannot run without SocBlitz Digital Forensics" /><EuiSpacer size="s" /></>}
       <ErrorCallout error={error} />
       {!data && loading ? <Loading /> : data && (
         data.length === 0 ? <EuiText size="s" color="subdued">No jobs yet. A common first one: "Security updates, every Saturday 03:00, all hosts, reboot if required".</EuiText> : (

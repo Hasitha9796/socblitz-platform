@@ -4,7 +4,7 @@ A dashboard plugin (`socblitzPatch`) that gets its own **SocBlitz Vulnerability*
 in the left navigation. It joins two things the platform already has but
 never connects: what the manager's **vulnerability detector** found on every
 host, and the updates each endpoint can **actually install right now**
-(read from the endpoint itself over SocBlitz Forensics / Velociraptor). On top of
+(read from the endpoint itself over SocBlitz Forensics / Digital Forensics). On top of
 that it runs the patching: on-demand or scheduled jobs, reboot policies,
 per-host compliance scores, patch SLAs and Wazuh alerts for the lot.
 
@@ -111,7 +111,7 @@ patching, rebooting, excluding, jobs and settings need a role in
 1. **Indexer, server-side, internal user** — reads the detector's
    `wazuh-states-vulnerabilities-*` (kibanaserver can read `wazuh-*`) and
    owns `wazuh-socblitz-patch-{hosts,updates,cves,jobs,runs,settings}`.
-2. **Velociraptor, server-side, through socblitzForensics** (optional
+2. **Digital Forensics, server-side, through socblitzForensics** (optional
    dependency, same contract socblitzAgents uses) — one artifact,
    `SocBlitz.Patch.Exec`, registered at start; the scripts travel as the
    artifact's `Script` parameter and their JSON arguments as `Args`

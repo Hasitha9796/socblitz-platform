@@ -3,7 +3,7 @@
 #   { os, distro, kernel, pkg_manager, reboot_required, reboot_reason,
 #     last_boot, uptime_seconds, updates:[{name,current,candidate,security,source,arch,title}], errors:[] }
 # Args file (argv[1], JSON): {"refresh": true|false}  - refresh the package index first.
-# Runs as root under the SocBlitz Forensics (Velociraptor) client. POSIX sh so it
+# Runs as root under the SocBlitz Digital Forensics client. POSIX sh so it
 # works on Debian (dash), RHEL, SUSE, Alpine and macOS alike.
 set -u
 ARGS="${1:-}"

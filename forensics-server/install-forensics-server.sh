@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Installs the Velociraptor server that powers the SocBlitz "Forensics"
+# Installs the Digital Forensics server that powers the SocBlitz "Forensics"
 # dashboard app, on the same Ubuntu/Debian host as the Wazuh manager (or any
 # host the dashboard can reach). Idempotent: re-running upgrades the binary
 # to the pinned version and keeps the existing config, certificates, users
@@ -12,11 +12,11 @@
 #                                                frontend :8000 for endpoints,
 #                                                GUI 127.0.0.1:8889, API 127.0.0.1:8001)
 #   /etc/velociraptor/client.config.yaml         config every endpoint embeds
-#   /etc/socblitz/velociraptor/api.config.yaml
+#   /etc/socblitz/forensics/api.config.yaml
 #                                                mTLS API identity the dashboard
 #                                                plugin reads (default path in
 #                                                the plugin — no yml edit needed)
-#   velociraptor_server.service                  systemd unit, via Velociraptor's
+#   velociraptor_server.service                  systemd unit, via Digital Forensics's
 #                                                own `debian server` package
 #   GUI admin user "admin"                       password in /etc/velociraptor/admin-password
 #
@@ -41,7 +41,7 @@ BIN="/usr/local/bin/velociraptor"
 CONF_DIR="/etc/velociraptor"
 SERVER_CONF="${CONF_DIR}/server.config.yaml"
 CLIENT_CONF="${CONF_DIR}/client.config.yaml"
-API_DIR="/etc/socblitz/velociraptor"
+API_DIR="/etc/socblitz/forensics"
 API_CONF="${API_DIR}/api.config.yaml"
 DATASTORE="/var/lib/velociraptor"
 LOG_DIR="/var/log/velociraptor"
@@ -51,8 +51,8 @@ GUI_PORT="${VELOCIRAPTOR_GUI_PORT:-8889}"
 API_PORT="${VELOCIRAPTOR_API_PORT:-8001}"
 API_BIND="${VELOCIRAPTOR_API_BIND:-127.0.0.1}"
 
-log()  { echo "[socblitz-velociraptor] $*"; }
-warn() { echo "[socblitz-velociraptor] WARNING: $*" >&2; }
+log()  { echo "[socblitz-forensics] $*"; }
+warn() { echo "[socblitz-forensics] WARNING: $*" >&2; }
 
 if [[ $EUID -ne 0 ]]; then
   echo "Run this as root (sudo)." >&2
@@ -68,7 +68,7 @@ fi
 # ---------------------------------------------------------------------------
 have="$("${BIN}" version 2>/dev/null | awk '/^version:/{print $2}' || true)"
 if [[ "${have}" != "${VELOCIRAPTOR_VERSION}" ]]; then
-  log "Downloading Velociraptor v${VELOCIRAPTOR_VERSION} (have: ${have:-none})"
+  log "Downloading Digital Forensics v${VELOCIRAPTOR_VERSION} (have: ${have:-none})"
   url="https://github.com/Velocidex/velociraptor/releases/download/v${VELOCIRAPTOR_VERSION}/velociraptor-v${VELOCIRAPTOR_VERSION}-linux-amd64"
   tmp="$(mktemp)"
   curl -fsSL --retry 3 -o "${tmp}" "${url}"
@@ -77,7 +77,7 @@ if [[ "${have}" != "${VELOCIRAPTOR_VERSION}" ]]; then
   install -m 0755 "${tmp}" "${BIN}"
   rm -f "${tmp}"
 else
-  log "Velociraptor v${VELOCIRAPTOR_VERSION} already installed."
+  log "Digital Forensics v${VELOCIRAPTOR_VERSION} already installed."
 fi
 
 # ---------------------------------------------------------------------------
@@ -144,7 +144,7 @@ mv "${CLIENT_CONF}.tmp" "${CLIENT_CONF}"
 chmod 0644 "${CLIENT_CONF}"
 
 # ---------------------------------------------------------------------------
-# 3. Install as a service through Velociraptor's own .deb (creates the
+# 3. Install as a service through Digital Forensics's own .deb (creates the
 #    `velociraptor` user, the datastore, the systemd unit, log rotation).
 # ---------------------------------------------------------------------------
 tmpd="$(mktemp -d)"
@@ -199,7 +199,7 @@ chmod 0640 "${API_CONF}"
 # 6. Firewall: endpoints need the frontend port.
 # ---------------------------------------------------------------------------
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "^Status: active"; then
-  ufw allow "${FRONTEND_PORT}/tcp" comment "Velociraptor endpoints" >/dev/null || true
+  ufw allow "${FRONTEND_PORT}/tcp" comment "Digital Forensics endpoints" >/dev/null || true
   log "ufw: allowed ${FRONTEND_PORT}/tcp"
 fi
 
@@ -208,7 +208,7 @@ fi
 # ---------------------------------------------------------------------------
 sleep 2
 if "${BIN}" --api_config "${API_CONF}" query 'SELECT version() AS v FROM scope()' 2>/dev/null | grep -q '"v"'; then
-  log "API check OK — the dashboard can talk to Velociraptor."
+  log "API check OK — the dashboard can talk to Digital Forensics."
 else
   warn "API check failed; the service may still be starting. Check: systemctl status velociraptor_server"
 fi

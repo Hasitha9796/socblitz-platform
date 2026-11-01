@@ -1,6 +1,6 @@
 {
   "name": "socblitz-patch",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "SocBlitz Vulnerability & Patch Management — CVE exposure from the Wazuh vulnerability detector joined with the updates each endpoint can actually install (apt/dnf/zypper/Windows Update/macOS), patch jobs with schedules and reboot policies, per-host compliance and SLA tracking, and Wazuh alerts for the lot.",
   "license": "Apache-2.0",
   "main": "target/server/index.js",

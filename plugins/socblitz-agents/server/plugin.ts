@@ -68,7 +68,7 @@ export class SocBlitzAgentsPlugin implements Plugin<SocBlitzAgentsPluginSetup, S
     this.jobs = new JobService(store, this.manager, this.remote, this.forensics, internal, this.logger);
     this.monitor = new MonitorService(store, this.manager, this.remote, this.forensics, internal, this.logger);
 
-    // Don't block dashboard start on the indexer or the Velociraptor server;
+    // Don't block dashboard start on the indexer or the Digital Forensics server;
     // both are retried lazily on first use if this fails.
     store
       .ensureIndices()

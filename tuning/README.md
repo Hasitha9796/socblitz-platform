@@ -321,6 +321,9 @@ Two layers, chosen per rule by **what depends on it**:
 
 `sudo index-filter/apply-index-filter.sh` (edit the list, re-run; `--remove` undoes;
 re-run after a filebeat/wazuh-module upgrade, which replaces `pipeline.json`).
+The all-in-one installer offers it after the rule packs. On a split install, run
+it on each server node with `INDEXER_URL` and `CERTS_DIR` (indexer admin cert),
+see `install/02-distributed-ubuntu.md` step 2b.
 Side effect: UEBA risk mass and volume-spike baselines see fewer atoms (log2-damped).
 
 ## Files

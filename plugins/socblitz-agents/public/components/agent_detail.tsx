@@ -16,7 +16,7 @@ import { AgentMonitoring } from './agent/monitoring';
 
 export interface AgentCtx extends AppDeps {
   agent: Agent;
-  /** The Velociraptor client joined to this agent, when there is one. */
+  /** The Digital Forensics client joined to this agent, when there is one. */
   client?: RemoteClient;
   status?: RemoteStatus;
   reloadAgent: () => void;
@@ -52,7 +52,7 @@ export const AgentDetail = ({ agentId, tab = 'overview', ...deps }: AppDeps & { 
     ? statusQ.data?.reason
     : endpointsQ.loading
     ? undefined
-    : `No SocBlitz Forensics client is enrolled for "${agent.name}". The SocBlitz Agent package for ${agent.os?.platform || 'this platform'} includes it; if it was installed, check that the endpoint can reach the Velociraptor server.`;
+    : `No SocBlitz Forensics client is enrolled for "${agent.name}". The SocBlitz Agent package for ${agent.os?.platform || 'this platform'} includes it; if it was installed, check that the endpoint can reach the Digital Forensics server.`;
 
   const Body = () => {
     const def = TABS.find((t) => t.id === tab) ?? TABS[0];

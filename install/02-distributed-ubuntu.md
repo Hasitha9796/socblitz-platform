@@ -76,8 +76,8 @@ skip the password prompt. Replicas > 0 only make sense with 2+ indexer nodes.
 ## 2b. Server host(s) — detection tuning + GeoIP enrichment
 
 The rule packs (`tuning/*-tuning.xml`: Linux/SSH, Windows, FortiGate,
-monitor, GeoIP 100600-100699, UEBA 100700-100719, patch 100800-100819) and
-CDB lists, plus the `custom-geoip` integration the GeoIP rules and the UEBA
+monitor, noise re-levels, Workflows 100400-100422, AI Analyst 100500-100511,
+GeoIP 100600-100699, UEBA 100700-100719, patch 100800-100819) and CDB lists, plus the `custom-geoip` integration the GeoIP rules and the UEBA
 geo signals depend on. A manager-only host has no wazuh-indexer package, so
 the GeoLite2 databases aren't on it — copy them over from the indexer host:
 
@@ -95,10 +95,36 @@ hand), registers the integration in `ossec.conf`, then runs
 `tuning/apply-tuning.sh`, which validates the ruleset before restarting the
 manager. If you don't want GeoIP at all, run only `tuning/apply-tuning.sh`.
 
-**Server cluster:** run this on **every** server node, not just the master.
+Then register the active-response commands the Workflows app sends through
+the manager API (block IP / disable account, timed). The blocks hang off a
+never-matching rule, so nothing fires on its own; the script validates
+`ossec.conf` and restarts the manager:
+
+```bash
+bash /root/socblitz/tuning/workflow/install-workflow-ar.sh
+```
+
+Optional, recommended: keep the high-volume per-attempt atoms (5710, 60122,
+67023, ...) that feed correlation and GeoIP out of the indexer. It patches the
+Filebeat alerts pipeline on this host and in the indexer, so it needs the
+indexer admin certificate from `wazuh-install-files.tar`:
+
+```bash
+mkdir -p /root/admin-certs && tar -xf /root/wazuh-install-files.tar -C /root/admin-certs --strip-components=1 \
+  wazuh-install-files/root-ca.pem wazuh-install-files/admin.pem wazuh-install-files/admin-key.pem
+INDEXER_URL=https://10.0.0.10:9200 CERTS_DIR=/root/admin-certs \
+  bash /root/socblitz/tuning/index-filter/apply-index-filter.sh
+rm -rf /root/admin-certs   # the admin cert has full indexer rights; don't leave it here
+```
+
+Re-run it after a Filebeat wazuh-module reinstall (that replaces
+`pipeline.json`). `--remove` takes the filter out.
+
+**Server cluster:** run all of this on **every** server node, not just the master.
 The cluster syncs `etc/rules`, `etc/decoders` and `etc/lists` from the
 master, but not `ossec.conf`, `/var/ossec/integrations`, the GeoIP databases
-or the python module — and each node's integratord enriches the alerts of the
+the python module or the Workflows AR blocks (both live in `ossec.conf`),
+nor the Filebeat pipeline — and each node's integratord enriches the alerts of the
 agents connected to it. The per-account travel/new-country baseline
 (`/var/ossec/etc/geoip/state/`) is kept per node, so an agent that fails over
 to another node starts a fresh baseline there.
@@ -117,8 +143,8 @@ bash /root/socblitz/branding/install-modern-theme-proxy.sh   # optional: modern 
 ```
 
 The branding step also installs every `plugins/*.zip` (case management,
-Forensics, SocBlitz Agents, UEBA, Vulnerability & Patch, SOC Overview — see
-`plugins/README.md`) and makes the SOC Overview (`/app/socblitz-soc`) the page
+Digital Forensics, SocBlitz Agents, UEBA, Vulnerability & Patch, SOC Overview,
+Workflows, AI Analyst — see `plugins/README.md`) and makes the SOC Overview (`/app/socblitz-soc`) the page
 users land on after login. It stages itself and the zips in
 `/opt/socblitz/` for the apt hook, so after building a new plugin zip,
 re-run it from the repo (not from `/opt`) to re-stage.
@@ -163,25 +189,39 @@ curl -sk $C -H 'Content-Type: application/json' -X PUT \
 
 With the default `wazuh-alerts-*` index this step isn't needed.
 
-## 3b. Forensics (optional): Velociraptor server + dashboard link
+## 3b. Forensics (optional): Digital Forensics server + dashboard link
 
 On the **server (manager) host** — endpoints already reach it, so `:8000` is
 the only new port:
 
 ```bash
-VELOCIRAPTOR_API_BIND=0.0.0.0 bash /root/socblitz/velociraptor/install-velociraptor-server.sh
+VELOCIRAPTOR_API_BIND=0.0.0.0 bash /root/socblitz/forensics-server/install-forensics-server.sh
 # firewall 8001/tcp to the dashboard host only
 ```
 
-Then copy `/etc/socblitz/velociraptor/api.config.yaml` to the same path
+Then copy `/etc/socblitz/forensics/api.config.yaml` to the same path
 on the **dashboard host**, set `api_connection_string: <manager-host>:8001`
 in it, `chown root:wazuh-dashboard` + `chmod 640`, and restart
 `wazuh-dashboard`. Build the endpoint bundle on the manager host with
-`velociraptor/build-agent-bundle.sh` (details in `velociraptor/README.md`).
+`forensics-server/build-agent-bundle.sh` (details in `forensics-server/README.md`).
 
-The Vulnerability & Patch app uses the same Velociraptor API connection for
+The Vulnerability & Patch app uses the same Digital Forensics API connection for
 endpoint update scans and patch jobs (it registers its `SocBlitz.Patch.Exec`
 artifact on start), so it needs this step too.
+
+## 3b2. Workflows + AI Analyst (dashboard host)
+
+Both run inside the dashboard and reach the manager through the Wazuh app's
+API connection (`wazuh.yml`), so there's nothing extra to install. They load
+Case Management in-process for cases and email.
+
+- **Workflows** needs the AR blocks from step 2b on every server node, and
+  the Digital Forensics connection (3b) for evidence collection and isolation
+  actions.
+- **AI Analyst** ships **disabled**. In *AI Analyst → Settings* add the
+  Anthropic API key (the dashboard host needs outbound HTTPS to
+  `api.anthropic.com`), map agents to clients in *Clients*, and set SMTP in
+  *Case Management → Settings* for client emails. Start in shadow mode.
 
 ## 3c. SOC analyst users (optional)
 
@@ -196,13 +236,13 @@ pointed to with `WAZUH_YML=/root/wazuh.yml` (needs `python3-yaml` there), and ma
 ## 3d. SocBlitz Agent packages for the Deploy tab (optional)
 
 The **SocBlitz Agents → Deploy new agent** tab lists and serves packages published
-by `agent/publish-packages.sh`. Build them where the Velociraptor server
+by `agent/publish-packages.sh`. Build them where the Digital Forensics server
 config lives (the **server host**, after 3b), then publish on the
 **dashboard host**, which runs the nginx that serves them:
 
 ```bash
 # on the server host
-bash /root/socblitz/velociraptor/build-agent-bundle.sh
+bash /root/socblitz/forensics-server/build-agent-bundle.sh
 bash /root/socblitz/agent/build-socblitz-agents.sh   # needs dpkg-dev fakeroot rpm msitools nsis cpio
 scp -r /root/socblitz/agent/dist root@10.0.0.12:/root/socblitz/agent/
 

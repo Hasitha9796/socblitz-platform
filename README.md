@@ -29,22 +29,24 @@ socblitz/
 │   └── README.md                     # what persists automatically vs. what the hook redoes
 ├── plugins/
 │   ├── wazuhCaseManagement-*.zip     # case management plugin, installed by default
-│   ├── socblitzForensics-*.zip            # Forensics app (Velociraptor DFIR), installed by default
+│   ├── socblitzForensics-*.zip            # Digital Forensics (DFIR) app, installed by default
 │   ├── forensics/                    # its source + Dockerized build (./build.sh)
 │   ├── socblitzAgents-*.zip               # SocBlitz Agents app (agents, deploy, group config)
 │   ├── socblitz-agents/                   # its source + Dockerized build (./build.sh)
 │   ├── socblitzUeba-*.zip                 # UEBA app in the Analytics nav section, installed by default
 │   ├── ueba/                         # its source + Dockerized build (./build.sh)
-│   ├── socblitzPatch-*.zip                # Vulnerability & Patch app (Velociraptor-driven scans/patch jobs)
+│   ├── socblitzPatch-*.zip                # Vulnerability & Patch app (Digital Forensics-driven scans/patch jobs)
 │   ├── patch/                        # its source + Dockerized build (./build.sh)
 │   ├── socblitzSoc-*.zip                  # SOC Overview console, landing page after login
 │   ├── soc/                          # its source + Dockerized build (./build.sh)
-│   ├── socblitzAnalyst-*.zip              # AI Analyst: Claude-driven Tier-1 triage (ships disabled)
-│   ├── analyst/                      # its source + Dockerized build (./build.sh) + unit tests
+│   ├── socblitzWorkflow-*.zip             # Workflows: SOAR response playbooks (SOC nav section)
+│   ├── workflow/                     # its source + Dockerized build (./build.sh)
+│   ├── socblitzAnalyst-*.zip              # AI Analyst: Claude-powered Tier-1 triage (ships disabled)
+│   ├── analyst/                      # its source + Dockerized build (./build.sh)
 │   ├── install-plugins.sh            # idempotent, version-safe installer + branding patch
 │   └── README.md                     # what to do after a Wazuh upgrade
-├── velociraptor/
-│   ├── install-velociraptor-server.sh  # server next to the manager + API identity for the dashboard
+├── forensics-server/
+│   ├── install-forensics-server.sh     # server next to the manager + API identity for the dashboard
 │   ├── build-agent-bundle.sh           # endpoint clients with this server's config embedded
 │   ├── socblitz-client-overrides.yaml       # white-label: SocBlitz service names/paths baked into every client
 │   └── README.md
@@ -59,8 +61,12 @@ socblitz/
     ├── socblitz-fortigate-tuning.xml      # FortiGate: 8 re-levels, admin/VPN correlation, 20 detections (+ decoders)
     ├── socblitz-geoip-tuning.xml          # country/ASN/impossible-travel rules 100600-100699 (needs geoip/)
     ├── socblitz-ueba-tuning.xml           # UEBA risk/anomaly rules 100700-100719
+    ├── socblitz-noise-tuning.xml          # stock routine-noise rules re-levelled to 2 (no new IDs)
+    ├── socblitz-workflow-tuning.xml       # Workflows runs/approvals/containment 100400-100422
+    ├── socblitz-analyst-tuning.xml        # AI Analyst decisions/audit 100500-100511
     ├── socblitz-patch-tuning.xml          # patch job / SLA rules 100800-100819
-    ├── socblitz-analyst-tuning.xml        # AI Analyst audit rules 100500-100511
+    ├── workflow/                     # install-workflow-ar.sh: AR commands the Workflows app calls (run by the installer)
+    ├── index-filter/                 # index-time drop of per-attempt atoms (installer asks)
     ├── geoip/                        # custom-geoip integration + install-geoip.sh (run by the installer)
     ├── agent.conf.windows            # Windows agent collection profile (shared group agent.conf)
     ├── lists/                        # CDB lists: socblitz-trusted-ips, geo allowed/blocked countries, anonymizer ASNs
@@ -87,7 +93,7 @@ Discover. It follows the browser size (3/2/1 columns) and fills the window.
 (validated with `wazuh-analysisd -t` before the manager restarts, rolled back
 if rejected): Linux/SSH correlation and trusted-IP suppression, Windows
 re-levels and logon correlation, FortiGate decoders and detections, fleet
-monitoring, AI Analyst audit (100500-100511), GeoIP (100600-100699), UEBA (100700-100719) and patch
+monitoring, GeoIP (100600-100699), UEBA (100700-100719) and patch
 (100800-100819). See `tuning/README.md`.
 
 Stock Wazuh 4.x geolocates IPs only in the indexer, after the rules have run.
@@ -113,20 +119,6 @@ escalations are forwarded to the manager as Wazuh alerts (rules
 acknowledge anomalies and keep a watchlist. It works without GeoIP but is much
 sharper with it. See `plugins/ueba/README.md` for the scoring formula.
 
-## AI Analyst (dashboard)
-
-**SOC → AI Analyst** (`plugins/analyst`) is an autonomous Tier-1 analyst:
-it groups new alerts (level >= 7 by default) into incidents per rule + agent +
-source IP / user, investigates each with Claude (Anthropic API) using
-read-only tools (alert search, agent baseline, UEBA, GeoIP, threat intel,
-past decisions), closes false positives at high confidence, and opens or
-reuses a Case Management case for true positives, emailing the affected
-client through Case Management's SMTP relay. Shadow vs active mode, a
-never-auto-close level, hourly and daily budgets, and audit alerts
-100500-100511 (`tuning/socblitz-analyst-tuning.xml`). It ships disabled: set
-an Anthropic API key, map clients and configure SMTP first. See
-`plugins/analyst/README.md`.
-
 ## Vulnerability & Patch (dashboard)
 
 **SocBlitz Vulnerability** (`plugins/patch`) joins the CVEs the Wazuh
@@ -137,17 +129,17 @@ most critical exposure*. On top of that: patch jobs with schedules and reboot
 policies, per-host compliance scores, patch SLAs by severity, and Wazuh
 alerts for failed patch runs, overdue reboots, SLA breaches and compliance
 changes (rules 100800-100819). Scanning and
-patching need the Forensics plugin and Velociraptor server; without them only
+patching need the Forensics plugin and Digital Forensics server; without them only
 the CVE side works. See `plugins/patch/README.md`.
 
-## Forensics (Velociraptor)
+## Digital Forensics
 
 The dashboard gets a **SocBlitz Forensics → Forensics** app (`plugins/forensics`)
-backed by a [Velociraptor](https://docs.velociraptor.app/) server: live
+backed by a Digital Forensics server: live
 artifact collection from any endpoint, fleet-wide hunts, one-click network
 quarantine, and an Endpoints view that joins every Wazuh agent with its
-Velociraptor client so coverage gaps are obvious. The single-node installer
-offers to set the server up; `velociraptor/build-agent-bundle.sh` then
+Digital Forensics client so coverage gaps are obvious. The single-node installer
+offers to set the server up; `forensics-server/build-agent-bundle.sh` then
 produces the client binaries (config embedded, SocBlitz service names) that
 `agent/build-socblitz-agents.sh` folds into the **SocBlitz Agent** packages.
 
@@ -162,7 +154,7 @@ agents between groups. `agent/publish-packages.sh` wires the wizard to the
 packages built below.
 
 Since 1.1.0 it is also a lightweight **RMM console** — NetLock-RMM-style
-endpoint management built on the SocBlitz Forensics (Velociraptor) client that
+endpoint management built on the SocBlitz Digital Forensics client that
 already ships inside every SocBlitz Agent package. Open any endpoint for a file
 browser (download/upload), a live task manager and service manager
 (start/stop/restart), and Wazuh syscollector inventory (software, ports,
@@ -179,7 +171,7 @@ still works.
 `agent/` rebuilds every official Wazuh agent package — Debian/Ubuntu, RHEL
 family, Windows, macOS, Solaris 10/11, AIX and HP-UX — as *SocBlitz Agent*, with
 the SocBlitz Forensics client inside the same package on the platforms
-Velociraptor supports (Linux x86_64/arm64, Windows, macOS). Everything is
+Digital Forensics supports (Linux x86_64/arm64, Windows, macOS). Everything is
 done on this Linux host with stock tooling; the agent itself is byte-for-byte
 upstream, so it enrols, reports and upgrades exactly like a Wazuh agent. See
 `agent/README.md` for the build, install commands, signing and the precise
@@ -208,7 +200,7 @@ That, in order:
    Overview), with the SOC Overview as the landing page, and installs the apt
    hook so future `apt upgrade` runs re-apply all of it without you doing
    anything;
-5. offers the modern-theme nginx proxy and the Velociraptor server for
+5. offers the modern-theme nginx proxy and the Digital Forensics server for
    Forensics / Patch.
 
 The index step is its own script, `install/configure-alerts-index.sh`, so it

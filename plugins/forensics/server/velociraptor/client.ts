@@ -1,8 +1,8 @@
 /*
- * gRPC client for the Velociraptor server API.
+ * gRPC client for the Digital Forensics server API.
  *
  * Auth is mutual TLS with the certificate/key from an "API client config"
- * that the Velociraptor server generates:
+ * that the Digital Forensics server generates:
  *   velociraptor --config server.config.yaml config api_client \
  *       --name socblitz-dashboard --role administrator api.config.yaml
  * That YAML carries ca_certificate, client_cert, client_private_key and
@@ -70,7 +70,7 @@ export class VelociraptorClient {
       raw = fs.readFileSync(this.apiConfigPath, 'utf8');
     } catch (e: any) {
       throw new VelociraptorError(
-        `Velociraptor API config not readable at ${this.apiConfigPath}: ${e.message}`,
+        `Digital Forensics API config not readable at ${this.apiConfigPath}: ${e.message}`,
         503
       );
     }
@@ -126,13 +126,13 @@ export class VelociraptorClient {
     });
     this.stubForPath = this.apiConfigPath;
     this.stubMtime = mtime;
-    this.logger.info(`Velociraptor API client ready for ${cfg.api_connection_string}`);
+    this.logger.info(`Digital Forensics API client ready for ${cfg.api_connection_string}`);
     return this.stub;
   }
 
   /**
    * Run one VQL query and collect every row the server streams back.
-   * Velociraptor sends rows either as a JSON array (Response) or as JSONL
+   * Digital Forensics sends rows either as a JSON array (Response) or as JSONL
    * (JSONLResponse) depending on version — both are handled.
    */
   query(vql: string, opts: QueryOptions = {}): Promise<QueryResult> {
@@ -177,7 +177,7 @@ export class VelociraptorClient {
             if (Array.isArray(parsed)) rows.push(...parsed);
           }
         } catch (e: any) {
-          this.logger.warn(`Could not parse a Velociraptor response chunk: ${e.message}`);
+          this.logger.warn(`Could not parse a Digital Forensics response chunk: ${e.message}`);
         }
       });
       call.on('error', (err: grpc.ServiceError) => {
@@ -206,14 +206,14 @@ function describeGrpcError(err: grpc.ServiceError): string {
   const detail = err.details || err.message || 'unknown gRPC error';
   switch (err.code) {
     case grpc.status.UNAVAILABLE:
-      return `Velociraptor API unreachable: ${detail}`;
+      return `Digital Forensics API unreachable: ${detail}`;
     case grpc.status.UNAUTHENTICATED:
     case grpc.status.PERMISSION_DENIED:
-      return `Velociraptor rejected the API client certificate or its role: ${detail}`;
+      return `Digital Forensics rejected the API client certificate or its role: ${detail}`;
     case grpc.status.DEADLINE_EXCEEDED:
-      return `Velociraptor query timed out: ${detail}`;
+      return `Digital Forensics query timed out: ${detail}`;
     default:
-      return `Velociraptor error (${grpc.status[err.code] ?? err.code}): ${detail}`;
+      return `Digital Forensics error (${grpc.status[err.code] ?? err.code}): ${detail}`;
   }
 }
 

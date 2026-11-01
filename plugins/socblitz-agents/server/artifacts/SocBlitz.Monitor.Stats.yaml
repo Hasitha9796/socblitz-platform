@@ -7,7 +7,7 @@ description: |
   client event artifact). The same columns are produced on Windows, Linux
   and macOS.
 
-  Generic.Client.Stats only reports the Velociraptor process itself; this
+  Generic.Client.Stats only reports the Digital Forensics process itself; this
   one reports the host.
 
 type: CLIENT_EVENT

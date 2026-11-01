@@ -1,6 +1,6 @@
 # White-label overrides merged into client.config.yaml before it is embedded
 # into the endpoint binaries (build-agent-bundle.sh). Everything here is
-# cosmetic to Velociraptor - service names, install paths, scratch files -
+# cosmetic to Digital Forensics - service names, install paths, scratch files -
 # so an endpoint never shows the upstream name. Keys not listed keep the
 # values the server generated (server_urls, CA, nonce, ...).
 #

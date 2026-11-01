@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# Produces the endpoint side of SocBlitz Forensics: Velociraptor client
+# Produces the endpoint side of SocBlitz Forensics: Digital Forensics client
 # binaries with THIS server's client config embedded, ready to be shipped
 # inside the rebuilt Wazuh agent (or installed on their own).
 #
-# Run on the Velociraptor server host after install-velociraptor-server.sh.
+# Run on the Digital Forensics server host after install-forensics-server.sh.
 # Output goes to ./agent-bundle/:
 #
 #   velociraptor-client-windows-amd64.exe   config embedded; installs itself as
@@ -44,8 +44,8 @@ BASE="https://github.com/Velocidex/velociraptor/releases/download/v${V}"
 log()  { echo "[socblitz-agent-bundle] $*" >&2; }
 warn() { echo "[socblitz-agent-bundle] WARNING: $*" >&2; }
 
-[[ -x "${BIN}" ]] || { echo "${BIN} not found — run install-velociraptor-server.sh first." >&2; exit 1; }
-[[ -f "${CLIENT_CONF}" ]] || { echo "${CLIENT_CONF} not found — run install-velociraptor-server.sh first." >&2; exit 1; }
+[[ -x "${BIN}" ]] || { echo "${BIN} not found — run install-forensics-server.sh first." >&2; exit 1; }
+[[ -f "${CLIENT_CONF}" ]] || { echo "${CLIENT_CONF} not found — run install-forensics-server.sh first." >&2; exit 1; }
 
 mkdir -p "${OUT}" "${CACHE}"
 # fetch <release asset name> -> path in cache (skips when already there)
@@ -63,7 +63,7 @@ fetch() {
 }
 
 # ---- White-label the client config ----------------------------------------
-# The server generates client.config.yaml with Velociraptor's own service
+# The server generates client.config.yaml with Digital Forensics's own service
 # names and paths; socblitz-client-overrides.yaml replaces those so endpoints only
 # ever show "SocBlitz Forensics". The merged file is what gets embedded below.
 OVERRIDES="${SCRIPT_DIR}/socblitz-client-overrides.yaml"
@@ -121,7 +121,7 @@ done
 
 # ---- One-shot installers the agent rebuild can call -------------------------
 cat > "${OUT}/install-windows.ps1" <<'PS1'
-# Installs the SocBlitz Forensics (Velociraptor) client as a Windows
+# Installs the SocBlitz Digital Forensics client as a Windows
 # service. Run elevated, from the folder holding velociraptor-client-windows-amd64.exe.
 # Safe to re-run: an existing service is replaced.
 $ErrorActionPreference = 'Stop'
@@ -138,7 +138,7 @@ PS1
 
 cat > "${OUT}/install-linux.sh" <<'SH'
 #!/usr/bin/env bash
-# Installs the SocBlitz Forensics (Velociraptor) client on Debian/Ubuntu
+# Installs the SocBlitz Digital Forensics client on Debian/Ubuntu
 # or RHEL-family Linux from the package next to this script. Run as root.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -158,7 +158,7 @@ chmod 0755 "${OUT}/install-linux.sh"
 
 cat > "${OUT}/install-macos.sh" <<'SH'
 #!/usr/bin/env bash
-# Installs the SocBlitz Forensics (Velociraptor) client as a launchd
+# Installs the SocBlitz Digital Forensics client as a launchd
 # daemon on macOS. Run with sudo, from the folder holding the darwin binaries.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

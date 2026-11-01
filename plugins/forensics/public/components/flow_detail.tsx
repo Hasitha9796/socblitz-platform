@@ -142,7 +142,7 @@ export const FlowDetail = ({ api, core }: AppDeps) => {
               <>
                 <EuiSpacer size="s" />
                 <EuiText size="xs" color="subdued">
-                  Collected files are stored on the Velociraptor server; download them from its GUI (Collected artifacts → Uploaded files) or fetch them with the VQL console.
+                  Collected files are stored on the Digital Forensics server; download them from its GUI (Collected artifacts → Uploaded files) or fetch them with the VQL console.
                 </EuiText>
                 <EuiSpacer size="s" />
                 <ErrorCallout error={uploads.error} />

@@ -11,15 +11,15 @@ export const Overview = ({ api }: AppDeps) => {
   const endpoints = useAsync(() => api.endpoints(), [], { intervalMs: 60000 });
   const hunts = useAsync(() => api.hunts(), []);
 
-  if (status.loading && !status.data) return <Loading text="Contacting Velociraptor…" />;
+  if (status.loading && !status.data) return <Loading text="Contacting Digital Forensics…" />;
   const s = status.data;
 
   if (s && !s.configured) {
     return (
-      <EuiCallOut title="Velociraptor is not connected yet" color="primary" iconType="wrench">
+      <EuiCallOut title="Digital Forensics is not connected yet" color="primary" iconType="wrench">
         <p>
           No API client config was found at <code>{s.api_config_path}</code>. Follow the steps under <EuiLink onClick={() => history.push('/setup')}>Setup</EuiLink> to
-          install the Velociraptor server and connect this dashboard.
+          install the Digital Forensics server and connect this dashboard.
         </p>
         <EuiButton size="s" onClick={() => history.push('/setup')}>Open Setup</EuiButton>
       </EuiCallOut>
@@ -29,10 +29,10 @@ export const Overview = ({ api }: AppDeps) => {
   const sum = endpoints.data?.summary;
   return (
     <>
-      <ErrorCallout error={status.error ?? s?.error} title="Velociraptor connection problem" />
+      <ErrorCallout error={status.error ?? s?.error} title="Digital Forensics connection problem" />
       <EuiSpacer size="s" />
       <EuiFlexGroup gutterSize="m" wrap>
-        <StatPanel title="Velociraptor clients" value={s?.clients_total ?? '—'} onClick={() => history.push('/endpoints')} />
+        <StatPanel title="Digital Forensics clients" value={s?.clients_total ?? '—'} onClick={() => history.push('/endpoints')} />
         <StatPanel title="Online now" value={s?.clients_online ?? '—'} color="success" onClick={() => history.push('/endpoints')} />
         <StatPanel title="Wazuh agents" value={sum?.wazuh_agents ?? '—'} onClick={() => history.push('/endpoints')} />
         <StatPanel title="Agents with forensics" value={sum?.both ?? '—'} color="success" onClick={() => history.push('/endpoints')} />
@@ -62,7 +62,7 @@ export const Overview = ({ api }: AppDeps) => {
       </EuiPanel>
       <EuiSpacer size="m" />
       <EuiText size="xs" color="subdued">
-        Server {s?.server_name ?? '—'} · Velociraptor {s?.server_version ?? '—'} · API {s?.api_endpoint ?? '—'}
+        Server {s?.server_name ?? '—'} · Digital Forensics {s?.server_version ?? '—'} · API {s?.api_endpoint ?? '—'}
       </EuiText>
     </>
   );

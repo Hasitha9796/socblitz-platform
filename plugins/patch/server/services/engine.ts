@@ -2,12 +2,12 @@
  * The engine owns the fleet picture:
  *
  *  sync()      every N minutes — reads the vulnerability detector's index,
- *              the manager's agent list and the Velociraptor client list,
+ *              the manager's agent list and the Digital Forensics client list,
  *              and rewrites wazuh-socblitz-patch-hosts / -cves; ties CVEs to the
  *              updates each host can install; scores compliance; forwards
  *              compliance changes, SLA breaches and long-pending reboots to
  *              the manager as alerts.
- *  scanHost()  one endpoint scan (over Velociraptor) → its updates rows and
+ *  scanHost()  one endpoint scan (over Digital Forensics) → its updates rows and
  *              host doc. The periodic fleet scan and the post-patch re-scan
  *              both go through here.
  *
@@ -133,10 +133,10 @@ export class Engine {
 
   // ---- endpoints ------------------------------------------------------
 
-  /** Manager agents joined with Velociraptor clients (by hostname / fqdn / ip, as socblitzForensics does it). */
+  /** Manager agents joined with Digital Forensics clients (by hostname / fqdn / ip, as socblitzForensics does it). */
   async endpoints(): Promise<Map<string, Endpoint>> {
     const agents = await this.manager.agents();
-    const clients = this.remote && this.forensics ? await this.remote.clients().catch((e) => { this.logger.warn(`socblitzPatch: Velociraptor client list failed: ${e?.message ?? e}`); return [] as VrClientInfo[]; }) : [];
+    const clients = this.remote && this.forensics ? await this.remote.clients().catch((e) => { this.logger.warn(`socblitzPatch: Digital Forensics client list failed: ${e?.message ?? e}`); return [] as VrClientInfo[]; }) : [];
     const byAgent = new Map<string, VrClientInfo>();
     if (this.forensics && clients.length) {
       const joined = this.forensics.wazuh.correlate(
@@ -276,7 +276,7 @@ export class Engine {
 
   /** Scan one endpoint and store the result. Throws on transport failure (recorded on the host doc as scan_error too). */
   async scanHost(agentId: string, opts: { refresh?: boolean; endpoint?: Endpoint } = {}): Promise<PatchHost> {
-    if (!this.remote?.available) throw Object.assign(new Error('socblitzForensics (Velociraptor) is not available, so endpoints cannot be scanned'), { statusCode: 503 });
+    if (!this.remote?.available) throw Object.assign(new Error('SocBlitz Digital Forensics is not available, so endpoints cannot be scanned'), { statusCode: 503 });
     const s = await this.settings();
     const e = opts.endpoint ?? (await this.endpoints()).get(agentId);
     const h = (await this.store.get<PatchHost>(INDEX.hosts, agentId)) ?? this.blankHost(agentId);

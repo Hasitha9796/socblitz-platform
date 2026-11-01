@@ -21,7 +21,7 @@ on the case and as a Wazuh alert.
 |---|---|---|
 | Enrich | alert history, UEBA risk, endpoint details, IP geolocation, threat intel | alerts index, `wazuh-ueba-latest`, Wazuh API, GeoIP pack alerts, AbuseIPDB / VirusTotal |
 | Decide | if/else (14 operators incl. public/private IP), analyst approval (timeout → approve or reject) | — |
-| Contain | block IP (firewall-drop / netsh, auto-expiring), disable account, isolate / release host, collect evidence, any active response | Wazuh API `PUT /active-response`, SocBlitz Forensics (Velociraptor) |
+| Contain | block IP (firewall-drop / netsh, auto-expiring), disable account, isolate / release host, collect evidence, any active response | Wazuh API `PUT /active-response`, SocBlitz Digital Forensics |
 | Case | open (with de-duplication key + the alert linked), comment, observables / IOCs, status | Case Management (in-process, or its external API with a key) |
 | Notify | Slack, Teams, HTTP webhook, UEBA watchlist, raise Wazuh alert | webhooks, `wazuh-ueba-watchlist`, Wazuh API `POST /events` |
 | Flow | wait, set variable, end run | — |

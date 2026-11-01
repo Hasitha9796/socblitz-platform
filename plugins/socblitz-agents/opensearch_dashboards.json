@@ -1,6 +1,6 @@
 {
   "id": "socblitzAgents",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "opensearchDashboardsVersion": "2.19.5",
   "server": true,
   "ui": true,

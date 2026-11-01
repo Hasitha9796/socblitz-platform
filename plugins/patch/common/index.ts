@@ -32,7 +32,7 @@ export interface PatchHost {
   os_name?: string;              // "Ubuntu 24.04.4 LTS", "Microsoft Windows Server 2022 ..."
   kernel?: string;
   pkg_manager?: string;
-  client_id?: string;            // Velociraptor client, when correlated
+  client_id?: string;            // Digital Forensics client, when correlated
   client_online?: boolean;
   // from the last endpoint scan
   scanned_at?: string;
@@ -230,7 +230,7 @@ export const DEFAULT_SETTINGS: PatchSettings = {
 };
 
 export interface EngineStatus {
-  forensics: boolean;            // socblitzForensics installed and Velociraptor configured
+  forensics: boolean;            // socblitzForensics installed and Digital Forensics configured
   artifact_ok: boolean;
   artifact_error?: string;
   scheduler: boolean;

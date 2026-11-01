@@ -61,8 +61,8 @@ export const Endpoints = ({ api, core }: AppDeps) => {
       </EuiFlexGroup>
       <EuiSpacer size="s" />
       <EuiText size="xs" color="subdued">
-        Wazuh agents (from <code>wazuh-monitoring-*</code>) are matched to Velociraptor clients by hostname, then FQDN, then IP. &quot;Wazuh only&quot; rows are agents that
-        haven&apos;t reported a Velociraptor client yet — rebuild/redeploy their agent with the forensics bundle.
+        Wazuh agents (from <code>wazuh-monitoring-*</code>) are matched to Digital Forensics clients by hostname, then FQDN, then IP. &quot;Wazuh only&quot; rows are agents that
+        haven&apos;t reported a Digital Forensics client yet — rebuild/redeploy their agent with the forensics bundle.
       </EuiText>
       <EuiSpacer size="s" />
       <EuiInMemoryTable<Endpoint>

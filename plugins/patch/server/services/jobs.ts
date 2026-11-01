@@ -2,7 +2,7 @@
  * Patch jobs and runs.
  *
  * A run has a kind — patch, scan or reboot — and a target set. Targets are
- * resolved to Wazuh agents, each agent to its Velociraptor client, and the
+ * resolved to Wazuh agents, each agent to its Digital Forensics client, and the
  * per-endpoint operation runs with bounded concurrency. Progress is written
  * to the run document as it goes so the UI can follow along, and a
  * dashboard restart mid-run leaves an honest "running" record.
@@ -88,7 +88,7 @@ export class JobService {
   }
 
   async startRun(input: StartRunInput): Promise<PatchRun> {
-    if (!this.remote?.available) throw Object.assign(new Error('socblitzForensics (Velociraptor) is not available on this dashboard, so endpoints cannot be scanned or patched'), { statusCode: 503 });
+    if (!this.remote?.available) throw Object.assign(new Error('SocBlitz Digital Forensics is not available on this dashboard, so endpoints cannot be scanned or patched'), { statusCode: 503 });
     const s = await this.engine.settings();
     const run: PatchRun = {
       id: newId(), kind: input.kind, job_id: input.job?.id ?? '', job_name: input.job?.name ?? '', selection: input.selection, reboot: input.reboot ?? s.default_reboot,

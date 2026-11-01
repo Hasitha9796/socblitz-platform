@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the SocBlitz Agent Solaris packages. Velociraptor publishes no Solaris
+# Builds the SocBlitz Agent Solaris packages. Digital Forensics publishes no Solaris
 # client, so these are rebrand-only; the installed tree is exactly upstream.
 #
 #   Solaris 10 (.pkg, SVR4 datastream)  lib/svr4_rebrand.py - pkginfo NAME/

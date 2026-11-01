@@ -40,7 +40,7 @@ export function defineRemoteRoutes({ router, logger, config, remote, manager, fo
   const clientIdParam = schema.object({ clientId: schema.string({ minLength: 1 }) });
   const need = (): RemoteService => {
     if (!remote) throw new RemoteError('The socblitzForensics plugin is not installed, so endpoint management is unavailable.', 503);
-    if (!remote.available) throw new RemoteError('Velociraptor is not configured for this dashboard (see Forensics → Setup).', 503);
+    if (!remote.available) throw new RemoteError('Digital Forensics is not configured for this dashboard (see Forensics → Setup).', 503);
     return remote;
   };
 
@@ -48,7 +48,7 @@ export function defineRemoteRoutes({ router, logger, config, remote, manager, fo
     const api = manager.available();
     const status: RemoteStatus = {
       available: Boolean(remote?.available),
-      reason: !forensicsInstalled ? 'The socblitzForensics plugin is not installed.' : !remote?.available ? 'Velociraptor API config missing — see Forensics → Setup.' : undefined,
+      reason: !forensicsInstalled ? 'The socblitzForensics plugin is not installed.' : !remote?.available ? 'Digital Forensics API config missing — see Forensics → Setup.' : undefined,
       connected: false,
       artifacts_installed: remote?.artifactStatus.installed ?? false,
       artifacts_error: remote?.artifactStatus.error,

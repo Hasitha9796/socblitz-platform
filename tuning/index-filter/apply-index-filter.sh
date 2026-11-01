@@ -14,20 +14,29 @@
 #
 # Usage:  sudo ./apply-index-filter.sh            apply / update the list
 #         sudo ./apply-index-filter.sh --remove   take the filter out
+#
+# Runs on the node with Filebeat (the manager). It talks to the indexer with
+# the admin certificate: on all-in-one installs that is already in
+# /etc/wazuh-indexer/certs. On a split install, extract root-ca.pem, admin.pem
+# and admin-key.pem from wazuh-install-files.tar and point at them:
+#   INDEXER_URL=https://<indexer>:9200 CERTS_DIR=/root/admin-certs sudo -E ./apply-index-filter.sh
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIST="${SCRIPT_DIR}/drop-rule-ids.txt"
 PIPE_FILE="/usr/share/filebeat/module/wazuh/alerts/ingest/pipeline.json"
-CERTS="/etc/wazuh-indexer/certs"
-INDEXER="https://127.0.0.1:9200"
+CERTS="${CERTS_DIR:-/etc/wazuh-indexer/certs}"
+INDEXER="${INDEXER_URL:-https://127.0.0.1:9200}"
 MODE="apply"; [[ "${1:-}" == "--remove" ]] && MODE="remove"
 
 log() { echo "[socblitz-index-filter] $*"; }
 die() { echo "[socblitz-index-filter] ERROR: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "Run this as root (sudo)."
 [[ -f "${PIPE_FILE}" ]] || die "${PIPE_FILE} not found - is filebeat's wazuh module installed?"
+for f in root-ca.pem admin.pem admin-key.pem; do
+  [[ -r "${CERTS}/${f}" ]] || die "${CERTS}/${f} not found - set CERTS_DIR to a folder with the indexer admin certificate (see header)."
+done
 
 curl_ix() { curl -sS --fail-with-body --cacert "${CERTS}/root-ca.pem" --cert "${CERTS}/admin.pem" --key "${CERTS}/admin-key.pem" -H 'Content-Type: application/json' "$@"; }
 

@@ -10,14 +10,14 @@ export const NAV_CATEGORY = {
   order: 1100,
 };
 
-/** A Velociraptor client as the UI sees it (already flattened by the server). */
+/** A Digital Forensics client as the UI sees it (already flattened by the server). */
 export interface VrClient {
   client_id: string;
   hostname: string;
   fqdn: string;
   os: string; // windows | linux | darwin
   release: string;
-  last_seen_at: number; // epoch µs as Velociraptor reports it
+  last_seen_at: number; // epoch µs as Digital Forensics reports it
   first_seen_at: number;
   last_ip: string;
   labels: string[];
@@ -38,7 +38,7 @@ export interface WazuhAgent {
   group: string[];
 }
 
-/** One row of the Endpoints page: a Wazuh agent, a Velociraptor client, or both. */
+/** One row of the Endpoints page: a Wazuh agent, a Digital Forensics client, or both. */
 export interface Endpoint {
   key: string;
   hostname: string;

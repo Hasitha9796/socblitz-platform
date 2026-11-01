@@ -241,7 +241,7 @@ export const EndpointDetail = ({ api, core }: AppDeps) => {
           {quarantineConfirm ? (
             <EuiCallOut color="warning" iconType="alert" size="s" title="Network isolation">
               <p>
-                Velociraptor will apply a host firewall policy that blocks all traffic except to the Velociraptor server, so the endpoint stays
+                Digital Forensics will apply a host firewall policy that blocks all traffic except to the Digital Forensics server, so the endpoint stays
                 reachable for forensics but nothing else. The Wazuh agent will lose contact with the manager until released.
               </p>
             </EuiCallOut>
