@@ -117,10 +117,16 @@ if [[ "${ans3:-Y}" =~ ^[Yy]$ ]]; then
   echo "Endpoint clients: sudo ${SCRIPT_DIR}/../forensics-server/build-agent-bundle.sh  (see forensics-server/README.md)"
 fi
 
+# AI Analyst: ships disabled. Asks for an Anthropic API key (blank = skip),
+# tests it, and switches the analyst on in shadow mode (decisions recorded,
+# nothing closed or emailed) — ANALYST_MODE=active / ANALYST_MODEL to change.
+WAZUH_DASHBOARD_USER=admin WAZUH_DASHBOARD_PASSWORD="${ADMIN_PASSWORD}" \
+  bash "${SCRIPT_DIR}/configure-ai-analyst.sh" \
+  || echo "AI Analyst not configured (see above). Re-run: sudo ${SCRIPT_DIR}/configure-ai-analyst.sh, or use AI Analyst > Settings." >&2
+
 echo
 echo "Done. Dashboard: https://<this-host-ip>  (SocBlitz branding applied)"
-echo "AI Analyst ships disabled: add the Anthropic API key and map clients in"
-echo "AI Analyst > Settings / Clients, and set SMTP in Case Management > Settings"
-echo "for client notifications."
+echo "AI Analyst: map agents to clients in AI Analyst > Clients and set SMTP in"
+echo "Case Management > Settings before switching it from shadow to active."
 echo "The apt hook installed by the branding step will re-apply branding"
 echo "automatically the next time you deliberately upgrade wazuh-dashboard."

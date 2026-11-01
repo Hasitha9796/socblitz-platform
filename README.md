@@ -20,6 +20,7 @@ socblitz/
 │   ├── 02-distributed-ubuntu.md      # separate hosts, step-by-step
 │   ├── configure-alerts-index.sh     # custom alerts index name + shards/replicas, default pattern
 │   ├── create-soc-user.sh            # analyst user: edit cases + use forensics, read-only elsewhere
+│   ├── configure-ai-analyst.sh       # tests + saves the Anthropic key, enables AI Analyst (shadow)
 │   └── config.yml.example            # topology file used by the distributed path
 ├── branding/
 │   ├── assets/                       # your SocBlitz art, normalized

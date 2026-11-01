@@ -218,10 +218,22 @@ Case Management in-process for cases and email.
 - **Workflows** needs the AR blocks from step 2b on every server node, and
   the Digital Forensics connection (3b) for evidence collection and isolation
   actions.
-- **AI Analyst** ships **disabled**. In *AI Analyst → Settings* add the
-  Anthropic API key (the dashboard host needs outbound HTTPS to
-  `api.anthropic.com`), map agents to clients in *Clients*, and set SMTP in
-  *Case Management → Settings* for client emails. Start in shadow mode.
+- **AI Analyst** ships **disabled**. Switch it on from the dashboard host
+  (it needs outbound HTTPS to `api.anthropic.com`):
+
+  ```bash
+  WAZUH_DASHBOARD_PASSWORD='<indexer admin password>' \
+    bash /root/socblitz/install/configure-ai-analyst.sh   # asks for the Anthropic key
+  ```
+
+  It tests the key first and saves nothing if that fails, then enables the
+  analyst in **shadow** mode (decisions recorded, nothing closed or emailed;
+  `ANALYST_MODE=active`, `ANALYST_MODEL=claude-sonnet-5-5` etc. to change).
+  Or do the same in *AI Analyst → Settings*. Either way, map agents to
+  clients in *Clients* and set SMTP in *Case Management → Settings* before
+  going active, so client emails have somewhere to go. With several dashboard
+  replicas run it on one, then restart `wazuh-dashboard` on the others: the
+  settings live in the indexer but each replica reads them at start.
 
 ## 3c. SOC analyst users (optional)
 
