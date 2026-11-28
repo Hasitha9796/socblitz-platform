@@ -31,6 +31,12 @@ What changes
                   full uninstall ("service remove"). `service install` copies
                   the binary to the install_path embedded in its config and
                   registers the SocBlitzForensics Windows service.
+  Property / Binary / CustomAction / InstallExecuteSequence   (only with --sysmon-ca)
+                  a JScript action (lib/sysmon_ca.py) installs Sysmon before
+                  StartServices, so the agent's first start already finds the
+                  channel, and removes it before StopServices on full uninstall.
+                  SOCBLITZ_SYSMON=0 opts out; SOCBLITZ_SYSMON_SOURCE overrides the
+                  download location. The action can't fail the install.
 """
 import argparse
 import os
@@ -98,6 +104,7 @@ def main():
     ap.add_argument('src'); ap.add_argument('out')
     ap.add_argument('--work', required=True); ap.add_argument('--art', required=True)
     ap.add_argument('--exe64'); ap.add_argument('--exe32')
+    ap.add_argument('--sysmon-ca')
     a = ap.parse_args()
 
     tables = os.path.join(a.work, 'tables')
@@ -169,6 +176,27 @@ def main():
         t['InstallExecuteSequence'].add(Action=f'SocBlitzForensicsRemove{tag}',
                                         Condition=f'REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE AND {cond}',
                                         Sequence=str(1898 if tag == '64' else 1899))
+
+    # ---- Sysmon ------------------------------------------------------------
+    # 3141 = JScript in Binary (5) + ignore return code (64) + deferred (1024) +
+    # no impersonation (2048). A deferred action only sees its CustomActionData,
+    # set by the type 51 action of the same name just before it.
+    if a.sysmon_ca:
+        shutil.copy(a.sysmon_ca, os.path.join(tables, 'Binary', 'Binary.SocBlitzSysmonCA'))
+        t['Binary'].add(Name='SocBlitzSysmonCA', Data='Binary.SocBlitzSysmonCA')
+        p.add(Property='SOCBLITZ_SYSMON', Value='1')
+        secure = next(r[1] for r in p.rows if r[0] == b'SecureCustomProperties').decode()
+        p.set('SecureCustomProperties', 'Value', secure + ';SOCBLITZ_SYSMON;SOCBLITZ_SYSMON_SOURCE')
+        seq = t['InstallExecuteSequence']
+        for action, target, sequence, cond in (
+            ('SocBlitzSysmonInstall', 'install', 5896, 'NOT REMOVE~="ALL" AND SOCBLITZ_SYSMON<>"0"'),
+            ('SocBlitzSysmonRemove', 'remove', 1896, 'REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE'),
+        ):
+            data = action + 'Data'
+            t['CustomAction'].add(Action=data, Type='51', Source=action, Target='[APPLICATIONFOLDER]|[SOCBLITZ_SYSMON_SOURCE]')
+            t['CustomAction'].add(Action=action, Type='3141', Source='SocBlitzSysmonCA', Target=target)
+            seq.add(Action=data, Condition=cond, Sequence=str(sequence))
+            seq.add(Action=action, Condition=cond, Sequence=str(sequence + 1))
 
     for x in t.values():
         x.save()

@@ -111,8 +111,8 @@ Endpoint, Entra ID sign-ins, Office 365, cloud audit. This install currently
 has **zero agents**; the only source is the manager's own syslog. In order of
 impact:
 
-1. **Endpoint telemetry.** Windows: Wazuh agent + **Sysmon** (SwiftOnSecurity
-   or Olaf Hartong `sysmon-modular` config) — Wazuh ships hundreds of Sysmon
+1. **Endpoint telemetry.** Windows: Wazuh agent + **Sysmon** (the SocBlitz Agent
+   MSI installs it, see `agent/README.md`) — Wazuh ships hundreds of Sysmon
    rules (process/parent trees, LOLBins, injection, LSASS access) that stay
    dormant without it. Linux: **auditd** with the shipped `audit-keys` list
    (execve, privileged commands, sensitive file access). This alone moves
@@ -344,6 +344,7 @@ Side effect: UEBA risk mass and volume-spike baselines see fewer atoms (log2-dam
 | `index-filter/` | `drop-rule-ids.txt` + `apply-index-filter.sh`: keeps per-attempt atoms that feed correlation out of the indexer |
 | `socblitz-workflow-tuning.xml` | alerts for the socblitzWorkflow plugin's `{"socblitz_workflow":…}` events: runs, approvals, containment, kill switch, LIVE switches, workflow incidents (100400-100416), never-firing AR anchor 100419, manager-side IP blocks 100420-100422 |
 | `workflow/install-workflow-ar.sh` | registers the timed active-response commands the Workflows plugin calls through the API (`firewall-drop`/`netsh`/`host-deny`/`disable-account` × 600/3600/86400 s, anchored to 100419) + firewall-drop on the manager for 100420-100422; validates, restarts; `--remove` undoes |
+| `socblitz-sysmon-tuning.xml` | 101000-101019: every Sysmon process start as a level 3 alert with image, command line, user and parent; Sysmon service started/stopped; failed Sysmon deployment. Test: `test/run-sysmon-tests.sh` |
 | `lists/socblitz-trusted-ips` | CDB source: `ip:` or `cidr:` per line — scanners, jump hosts, monitoring; used by both files |
 | `agent.conf.windows` | shared agent.conf for the Windows group: Security exclusions, Sysmon/PowerShell/Defender/WMI channels, DC variant |
 | `apply-tuning.sh` | installs every `*-tuning.xml` (rules), `*-decoders.xml` and list, registers lists in ossec.conf, validates with `wazuh-analysisd -t`, restarts the manager; rolls the files back on a validation failure |

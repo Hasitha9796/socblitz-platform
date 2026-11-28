@@ -7,8 +7,12 @@ import { defineRoutes } from './routes';
 import { writeGuardedRouter } from './routes/write_guard';
 import { Engine } from './services/engine';
 import { ManagerApi } from './services/manager';
+import type { WorkflowContract } from './services/response';
 
-export class SocBlitzAnalystPlugin implements Plugin<SocBlitzAnalystPluginSetup, SocBlitzAnalystPluginStart> {
+/** socblitzWorkflow is optional: without it, investigations still run but approved actions can't execute. */
+interface StartDeps { socblitzWorkflow?: WorkflowContract }
+
+export class SocBlitzAnalystPlugin implements Plugin<SocBlitzAnalystPluginSetup, SocBlitzAnalystPluginStart, {}, StartDeps> {
   private readonly logger: Logger;
   private readonly config$: Observable<SocBlitzAnalystConfig>;
   private config!: SocBlitzAnalystConfig;
@@ -31,12 +35,15 @@ export class SocBlitzAnalystPlugin implements Plugin<SocBlitzAnalystPluginSetup,
     return {};
   }
 
-  public start(core: CoreStart) {
+  public start(core: CoreStart, deps: StartDeps = {}) {
+    const workflows = deps.socblitzWorkflow && typeof deps.socblitzWorkflow.respond === 'function' ? deps.socblitzWorkflow : undefined;
+    if (!workflows) this.logger.warn('socblitzAnalyst: socblitzWorkflow 1.0.6+ not found — proposed containment cannot be executed (investigations still run)');
     const manager = new ManagerApi(this.config.wazuhAppConfigPath, this.logger);
     this.engine = new Engine(core.opensearch.client.asInternalUser, manager, this.logger, {
       scheduler: this.config.scheduler,
       wazuhAppConfigPath: this.config.wazuhAppConfigPath,
       caseServicePath: this.config.caseServicePath,
+      workflows: () => workflows,
     });
     this.engine.start().catch((e) => this.logger.error(`socblitzAnalyst: start failed: ${e?.message ?? e}`));
     return {};

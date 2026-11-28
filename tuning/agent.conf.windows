@@ -22,8 +22,8 @@
   events. Nothing suppressed here feeds a rule in socblitz-windows-tuning.xml.
 
   Prerequisites on the endpoint for the channels below to have content:
-    - Sysmon installed with a real config (SwiftOnSecurity or Olaf Hartong
-      sysmon-modular). Without Sysmon, 300+ shipped rules never fire.
+    - Sysmon. The SocBlitz Agent MSI installs it and adds its channel to ossec.conf
+      (agent/README.md). Without Sysmon, 300+ shipped rules never fire.
     - PowerShell Script Block Logging enabled by GPO
       (Computer > Admin Templates > Windows Components > Windows PowerShell)
       for 4104; Module Logging for 4103.

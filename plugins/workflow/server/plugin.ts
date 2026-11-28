@@ -39,7 +39,7 @@ export class SocBlitzWorkflowPlugin implements Plugin<SocBlitzWorkflowPluginSetu
     return {};
   }
 
-  public start(core: CoreStart) {
+  public start(core: CoreStart): SocBlitzWorkflowPluginStart {
     const manager = new ManagerApi(this.config.wazuhAppConfigPath, this.logger);
     this.engine = new Engine(core.opensearch.client.asInternalUser, manager, this.forensics, this.logger, {
       scheduler: this.config.scheduler,
@@ -47,7 +47,14 @@ export class SocBlitzWorkflowPlugin implements Plugin<SocBlitzWorkflowPluginSetu
       caseServicePath: this.config.caseServicePath,
     });
     this.engine.start().catch((e) => this.logger.error(`socblitzWorkflow: start failed: ${e?.message ?? e}`));
-    return {};
+    const engine = this.engine;
+    return {
+      respond: async (input) => {
+        const run = await engine.startAdhoc(input as any);
+        return { id: run.id, status: run.status };
+      },
+      getRun: (id) => engine.getRun(id),
+    };
   }
 
   public stop() { this.engine?.stop(); }

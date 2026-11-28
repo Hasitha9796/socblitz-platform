@@ -52,6 +52,74 @@ export interface Verdict {
   tuning_suggestion?: string;
 }
 
+// ---------------------------------------------------------------- investigation + response
+
+/**
+ * Stage 2: after triage escalates an incident, a second agent investigates
+ * it in depth (timeline, lateral spread, process lineage, exposure) and
+ * proposes containment. Proposals are executed by the Workflows engine
+ * (socblitzWorkflow) only after a person approves them — except the low-risk
+ * ones when response_mode is auto_low_risk.
+ */
+export type ResponseActionType = 'block_ip' | 'disable_account' | 'isolate_host' | 'collect_triage';
+export const RESPONSE_LABEL: Record<ResponseActionType, string> = {
+  block_ip: 'Block IP', disable_account: 'Disable account', isolate_host: 'Isolate host', collect_triage: 'Collect evidence',
+};
+export type ResponseStatus =
+  | 'proposed'   // waiting for a person
+  | 'rejected'   // a person said no
+  | 'blocked'    // the engine refused it (cross-client, protected, not in evidence…) — never executable
+  | 'running'    // a Workflows run is executing it
+  | 'done'       // executed live
+  | 'simulated'  // executed in simulate mode ("would have…")
+  | 'skipped'    // the Workflows engine skipped it (protected target, unsupported OS)
+  | 'failed';
+
+export interface ResponseAction {
+  id: string;
+  type: ResponseActionType;
+  ip?: string;
+  user?: string;
+  agent?: { id: string; name: string };
+  /** block_ip / disable_account: undo after this many seconds (0 = permanent). */
+  duration_s: number;
+  reason: string;
+  risk: 'low' | 'medium' | 'high';
+  status: ResponseStatus;
+  /** Why the engine blocked it, or what the run reported. */
+  detail?: string;
+  /** Executed without a person (response_mode auto_low_risk). */
+  auto?: boolean;
+  decided_by?: string;
+  decided_at?: string;
+  comment?: string;
+  run_id?: string;
+  executed_at?: string;
+}
+
+export interface TimelineEntry { ts: string; host: string; event: string; significance: 'context' | 'initial_access' | 'execution' | 'persistence' | 'privilege' | 'lateral' | 'exfiltration' | 'impact' | 'defense_evasion' | 'discovery' | 'other' }
+
+export interface Investigation {
+  status: 'running' | 'done' | 'failed';
+  started_at: string;
+  finished_at?: string;
+  started_by: string;
+  /** What happened, end to end, for the SOC. */
+  narrative?: string;
+  root_cause?: string;
+  impact?: string;
+  /** Is the attacker still active / did containment hold. */
+  attack_status?: 'ongoing' | 'contained' | 'unsuccessful' | 'unknown';
+  confidence?: number;
+  timeline?: TimelineEntry[];
+  scope?: { hosts: string[]; users: string[]; ips: string[] };
+  mitre?: string[];
+  open_questions?: string[];
+  trace?: TraceEntry[];
+  usage?: Usage;
+  error?: string;
+}
+
 // ---------------------------------------------------------------- incidents
 
 export type IncidentStatus =
@@ -123,6 +191,10 @@ export interface Incident {
   decided_by?: string;
   note?: string;
   error?: string;
+  investigation?: Investigation;
+  response?: ResponseAction[];
+  /** Count of response actions waiting for a person (queryable). */
+  response_pending?: number;
   created_at: string;
   updated_at: string;
   triaged_at?: string;
@@ -197,6 +269,16 @@ export interface AnalystSettings {
   forward_events: boolean;
   abuseipdb_key: string;
   virustotal_key: string;
+  /** Run the deep investigation on escalations at or above investigate_min_severity. */
+  investigate_enabled: boolean;
+  investigate_min_severity: Severity;
+  /** '' = the triage model. */
+  investigate_model: string;
+  investigate_max_tool_calls: number;
+  /** off: no containment proposals. propose: every action needs a person. auto_low_risk: low-risk actions run on their own. */
+  response_mode: 'off' | 'propose' | 'auto_low_risk';
+  /** Approved actions run in this Workflows containment mode. simulate = record "would have…" only. */
+  response_containment: 'simulate' | 'live';
   updated_at?: string;
   updated_by?: string;
 }
@@ -244,6 +326,12 @@ export const DEFAULT_SETTINGS: AnalystSettings = {
   forward_events: true,
   abuseipdb_key: '',
   virustotal_key: '',
+  investigate_enabled: true,
+  investigate_min_severity: 'medium',
+  investigate_model: '',
+  investigate_max_tool_calls: 20,
+  response_mode: 'propose',
+  response_containment: 'simulate',
 };
 export const SECRET_SETTINGS: Array<keyof AnalystSettings> = ['anthropic_api_key', 'abuseipdb_key', 'virustotal_key'];
 export const SECRET_MASK = '••••••••';
@@ -267,6 +355,7 @@ export interface EngineStatus {
   manager: { ok: boolean; error?: string };
   cases: { ok: boolean; error?: string };
   smtp: { ok: boolean; error?: string };
+  workflows: { ok: boolean; error?: string };
 }
 
 export interface Overview {
@@ -280,6 +369,10 @@ export interface Overview {
   precedent_24h: number;
   cost_24h: number;
   cost_7d: number;
+  investigations_24h: number;
+  /** Response actions waiting for a person, across all incidents. */
+  response_pending: number;
+  response_executed_24h: number;
   /** Analyst minutes saved (7 d) at the per-incident estimate. */
   minutes_saved_7d: number;
   agreement?: { reviewed: number; agreed: number };

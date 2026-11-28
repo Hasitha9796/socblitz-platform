@@ -1,6 +1,6 @@
 import React from 'react';
 import { useHistory } from 'react-router-dom';
-import { EuiBasicTable, EuiButton, EuiCallOut, EuiFlexGroup, EuiFlexItem, EuiHealth, EuiLink, EuiPanel, EuiSpacer, EuiText, EuiTitle } from '@elastic/eui';
+import { EuiBadge, EuiBasicTable, EuiButton, EuiCallOut, EuiFlexGroup, EuiFlexItem, EuiHealth, EuiLink, EuiPanel, EuiSpacer, EuiText, EuiTitle } from '@elastic/eui';
 import type { Incident } from '../../common';
 import { MANUAL_MINUTES_PER_INCIDENT } from '../../common';
 import type { StatusWithAccess } from '../services/api';
@@ -20,6 +20,7 @@ export const incidentColumns = (history: any) => [
   { name: 'Status', width: '120px', render: (i: Incident) => <StatusBadge status={i.status} /> },
   { name: 'Outcome', width: '170px', truncateText: true, render: (i: Incident) => (
     <EuiText size="xs">
+      {i.response_pending ? <><EuiBadge color="warning">{i.response_pending} to approve</EuiBadge> </> : null}
       {i.case?.case_number ? `case ${i.case.case_number}` : ''}{i.email?.ok ? ' · emailed' : ''}{i.precedent ? 'by precedent' : ''}{i.feedback ? ` · ${i.feedback.by}: ${i.feedback.label.replace('_', ' ')}` : ''}
     </EuiText>
   ) },
@@ -44,11 +45,17 @@ export const OverviewPage = ({ api, status }: AppDeps & { status?: StatusWithAcc
           <EuiButton size="s" color="warning" onClick={() => history.push('/review')}>Open review queue</EuiButton>
         </EuiCallOut><EuiSpacer size="m" /></>
       )}
+      {data.response_pending > 0 && (
+        <><EuiCallOut color="danger" iconType="securityApp" title={`${data.response_pending} containment action(s) proposed by the AI are waiting for approval`}>
+          <EuiButton size="s" color="danger" onClick={() => history.push('/approvals')}>Open approvals</EuiButton>
+        </EuiCallOut><EuiSpacer size="m" /></>
+      )}
       <EuiFlexGroup gutterSize="m" wrap>
         <StatPanel title="Incidents (24 h)" value={data.incidents_24h} sub={`from ${data.alerts_24h} alerts`} onClick={() => history.push('/incidents')} />
         <StatPanel title="Closed by AI (24 h)" value={data.closed_24h} color="success" sub={`${data.precedent_24h} by precedent`} />
         <StatPanel title="Escalated (24 h)" value={data.escalated_24h} color={data.escalated_24h ? 'danger' : undefined} sub={`${data.emails_24h} client emails`} />
         <StatPanel title="Needs review" value={data.review} color={data.review ? 'warning' : undefined} sub={`${data.queued} queued`} onClick={() => history.push('/review')} />
+        <StatPanel title="Investigated in depth (24 h)" value={data.investigations_24h} sub={`${data.response_executed_24h} action(s) executed · ${data.response_pending} waiting`} onClick={() => history.push('/approvals')} />
         <StatPanel title="Analyst time saved (7 d)" value={fmtMinutes(data.minutes_saved_7d)} sub={`${MANUAL_MINUTES_PER_INCIDENT} min per handled incident`} />
         <StatPanel title="AI cost" value={usd(data.cost_24h)} sub={`24 h · ${usd(data.cost_7d)} in 7 d`} />
         <StatPanel title="Agreement with analysts" value={agree ? `${Math.round((agree.agreed / agree.reviewed) * 100)}%` : '—'} sub={agree ? `${agree.agreed} of ${agree.reviewed} reviewed` : 'label incidents to measure'} />
@@ -84,6 +91,7 @@ export const OverviewPage = ({ api, status }: AppDeps & { status?: StatusWithAcc
                 <EuiHealth color={s.cases.ok ? 'success' : 'danger'}>Case Management {s.cases.ok ? 'ok' : s.cases.error}</EuiHealth><br />
                 <EuiHealth color={s.smtp.ok ? 'success' : 'warning'}>Email {s.smtp.ok ? 'ok' : s.smtp.error}</EuiHealth><br />
                 <EuiHealth color={s.manager.ok ? 'success' : 'danger'}>Wazuh API {s.manager.ok ? 'ok' : s.manager.error}</EuiHealth><br />
+                <EuiHealth color={s.workflows?.ok ? 'success' : 'warning'}>Response via Workflows {s.workflows?.ok ? 'ok' : s.workflows?.error ?? 'unknown'}</EuiHealth><br />
                 <EuiText size="xs" color="subdued">
                   {s.running} investigating · {s.queue} queued · {s.triaged_last_hour} in the last hour · {usd(s.spend_today)} today<br />
                   {s.alerts_pattern} · last poll {ago(s.last_poll_at)}{s.last_poll_error ? ` · ${s.last_poll_error}` : ''}

@@ -36,4 +36,86 @@ t('email: escapes attacker-controlled text and carries the case reference', () =
   assert.ok(!m.html.includes('<b>evil</b>'));
   assert.ok(m.text.includes('1. Reset <password>'));
 });
-console.log(`${n} passed`);
+
+// ---------------------------------------------------------------- stage 2: response guardrails
+const { validatePlan, autoEligible, stepFor, fromRun } = require(`${root}/server/services/response.js`);
+const { toInvestigation } = require(`${root}/server/services/llm.js`);
+const at = (name, fn) => fn().then(() => { n++; console.log(`ok - ${name}`); });
+
+const inc = {
+  id: 'i1', agent: { id: '001', name: 'web01' }, client: 'Acme', entity: { type: 'ip', value: '203.0.113.66' },
+  verdict: { classification: 'true_positive', confidence: 0.9 }, sample: {},
+};
+const agents = [
+  { id: '001', name: 'web01', ip: '10.0.0.5', os: { platform: 'ubuntu' } },
+  { id: '002', name: 'db01', ip: '10.0.0.6', os: { platform: 'ubuntu' } },
+  { id: '003', name: 'other-client-host', ip: '10.9.0.1', os: { platform: 'ubuntu' } },
+  { id: '004', name: 'win01', ip: '10.0.0.7', os: { platform: 'windows', name: 'Microsoft Windows Server' } },
+];
+const clientOf = async (a) => (a.id === '003' || a.name === 'other-client-host' ? { name: 'Globex' } : { name: 'Acme' });
+const evidence = 'web01 db01 win01 other-client-host 203.0.113.66 jsmith 8.8.4.4'.toLowerCase();
+const ctx = { incident: inc, evidence, agents, clientOf };
+const P = (o) => ({ action: 'block_ip', ip: '', user: '', agent: 'web01', duration_minutes: 1440, reason: 'r', risk: 'low', ...o });
+
+(async () => {
+  await at('response: external attacker IP in evidence is proposed', async () => {
+    const [a] = await validatePlan([P({ ip: '203.0.113.66' })], ctx);
+    assert.strictEqual(a.status, 'proposed'); assert.strictEqual(a.duration_s, 86400); assert.strictEqual(a.agent.id, '001');
+  });
+  await at('response: private IPs are never blocked', async () => {
+    const [a] = await validatePlan([P({ ip: '10.0.0.99' })], { ...ctx, evidence: evidence + ' 10.0.0.99' });
+    assert.strictEqual(a.status, 'blocked');
+  });
+  await at('response: an IP that is not in the evidence is blocked (injection / hallucination)', async () => {
+    const [a] = await validatePlan([P({ ip: '1.1.1.1' })], ctx);
+    assert.strictEqual(a.status, 'blocked'); assert.ok(/evidence/.test(a.detail));
+  });
+  await at('response: cross-client endpoint is refused', async () => {
+    const [a] = await validatePlan([P({ action: 'isolate_host', agent: 'other-client-host', risk: 'high' })], ctx);
+    assert.strictEqual(a.status, 'blocked'); assert.ok(/cross-client/.test(a.detail));
+  });
+  await at('response: same-client second host from the evidence is allowed', async () => {
+    const [a] = await validatePlan([P({ action: 'collect_triage', agent: 'db01' })], ctx);
+    assert.strictEqual(a.status, 'proposed');
+  });
+  await at('response: built-in accounts and Windows hosts are not disabled', async () => {
+    const r = await validatePlan([P({ action: 'disable_account', user: 'root' }), P({ action: 'disable_account', user: 'jsmith', agent: 'win01' }), P({ action: 'disable_account', user: 'jsmith' })], { ...ctx, evidence: evidence + ' root' });
+    assert.deepStrictEqual(r.map((x) => x.status), ['blocked', 'blocked', 'proposed']);
+  });
+  await at('response: duplicate proposals are collapsed, unknown actions blocked', async () => {
+    const r = await validatePlan([P({ ip: '203.0.113.66' }), P({ ip: '203.0.113.66' }), P({ action: 'rm_rf' })], ctx);
+    assert.strictEqual(r.length, 2); assert.strictEqual(r[1].status, 'blocked');
+  });
+  await at('auto: only the incident source IP, timed, on a confident true positive', async () => {
+    const [ok] = await validatePlan([P({ ip: '203.0.113.66' })], ctx);
+    assert.ok(autoEligible(ok, inc));
+    const [perm] = await validatePlan([P({ ip: '203.0.113.66', duration_minutes: 0 })], ctx);
+    assert.ok(!autoEligible(perm, inc));
+    const [other] = await validatePlan([P({ ip: '8.8.4.4' })], ctx);
+    assert.ok(!autoEligible(other, inc));
+    assert.ok(!autoEligible(ok, { ...inc, verdict: { classification: 'suspicious', confidence: 0.95 } }));
+    const [iso] = await validatePlan([P({ action: 'isolate_host', risk: 'low' })], ctx);
+    assert.ok(!autoEligible(iso, inc));
+    const [col] = await validatePlan([P({ action: 'collect_triage' })], ctx);
+    assert.ok(autoEligible(col, inc));
+  });
+  await at('step: block_ip maps to a Workflows block on the incident endpoint', async () => {
+    const [a] = await validatePlan([P({ ip: '203.0.113.66' })], ctx);
+    const st = stepFor(a, DEFAULT_SETTINGS);
+    assert.strictEqual(st.type, 'contain.block_ip'); assert.deepStrictEqual(st.params, { ip: '203.0.113.66', scope: 'agents', agents: '001', timeout_s: 86400 });
+  });
+  await at('run result: simulated / skipped / failed are reported as such', async () => {
+    const a = { status: 'running' };
+    assert.strictEqual(fromRun(a, { status: 'success', results: [{ status: 'simulated', summary: 'Would block' }] }).status, 'simulated');
+    assert.strictEqual(fromRun(a, { status: 'success', results: [{ status: 'skipped', summary: 'protected' }] }).status, 'skipped');
+    assert.strictEqual(fromRun(a, { status: 'failed', error: 'x', results: [] }).status, 'failed');
+    assert.strictEqual(fromRun(a, { status: 'running' }).status, 'running');
+  });
+  await at('investigation: normalised, invalid values replaced', async () => {
+    const r = toInvestigation({ attack_status: 'pwned', confidence: 3, mitre: ['T1110', 'x'], timeline: [{ ts: 't', host: 'h', event: 'e', significance: 'nope' }, { ts: 't' }], response_plan: [{ action: 'block_ip', risk: 'huge', duration_minutes: -5 }] });
+    assert.strictEqual(r.report.attack_status, 'unknown'); assert.strictEqual(r.report.confidence, 1); assert.deepStrictEqual(r.report.mitre, ['T1110']);
+    assert.strictEqual(r.report.timeline.length, 1); assert.strictEqual(r.report.timeline[0].significance, 'other');
+    assert.strictEqual(r.plan[0].risk, 'high'); assert.strictEqual(r.plan[0].duration_minutes, 0);
+  });
+  console.log(`${n} passed`);
+})().catch((e) => { console.error(e); process.exit(1); });

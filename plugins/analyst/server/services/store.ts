@@ -39,6 +39,15 @@ const MAPPINGS: Record<string, any> = {
       email: { properties: { at: date, to: kw, subject: { type: 'text' }, ok: bool, error: { type: 'text' }, reason: kw } },
       feedback: { properties: { label: kw, by: kw, at: date, comment: { type: 'text' } } },
       decided_by: kw, note: { type: 'text' }, error: { type: 'text' }, created_at: date, updated_at: date, triaged_at: date,
+      investigation: {
+        properties: {
+          status: kw, started_at: date, finished_at: date, started_by: kw, attack_status: kw, confidence: dbl,
+          narrative: { type: 'text' }, root_cause: { type: 'text' }, impact: { type: 'text' }, error: { type: 'text' }, mitre: kw,
+          timeline: obj, scope: obj, open_questions: obj, trace: obj,
+          usage: { properties: { model: kw, served_by: kw, input_tokens: num, output_tokens: num, cache_read_tokens: num, cache_write_tokens: num, turns: num, ms: num, cost: dbl } },
+        },
+      },
+      response: obj, response_pending: num,
     },
   },
   [INDEX.clients]: {
@@ -58,7 +67,10 @@ export class Store {
     if (this.ready) return;
     for (const [index, mappings] of Object.entries(MAPPINGS)) {
       const exists = await this.client.indices.exists({ index });
-      if (!exists.body) {
+      if (exists.body) {
+        // new fields of a plugin upgrade must be mapped before the first write, or dynamic mapping guesses them
+        await this.client.indices.putMapping({ index, body: mappings } as any).catch((e: any) => this.logger.warn(`socblitzAnalyst: update mapping of ${index}: ${e?.message ?? e}`));
+      } else {
         try {
           await this.client.indices.create({ index, body: { settings: { number_of_shards: 1, number_of_replicas: 0 }, mappings } } as any);
           this.logger.info(`socblitzAnalyst: created index ${index}`);

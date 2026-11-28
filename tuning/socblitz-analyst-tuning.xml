@@ -9,6 +9,8 @@
   auditable Wazuh alert.
 
   socblitz_analyst.kind            closed | escalated | review | error | email_failed | feedback | config
+                              investigated | response_proposed | response_approved | response_rejected
+                              response_executed | response_failed      (stage 2: deep investigation + containment)
   socblitz_analyst.message         human summary
   socblitz_analyst.incident_id     incident id (AI Analyst › Incidents)
   socblitz_analyst.classification  true_positive | suspicious | benign | false_positive
@@ -119,6 +121,56 @@
     <field name="socblitz_analyst.kind">^config$</field>
     <description>$(socblitz_analyst.message)</description>
     <group>ai_analyst_config,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Stage 2: deep investigation + containment (socblitzAnalyst 1.1.0) ===== -->
+
+  <rule id="100512" level="5">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^investigated$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_investigation,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100513" level="10">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^response_proposed$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_response,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100514" level="8">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^response_approved$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_response,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100515" level="3">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^response_rejected$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_response,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100516" level="10">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^response_executed$</field>
+    <description>$(socblitz_analyst.message)</description>
+    <group>ai_analyst_response,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100517" level="12">
+    <if_sid>100500</if_sid>
+    <field name="socblitz_analyst.kind">^response_failed$</field>
+    <description>AI analyst containment FAILED - $(socblitz_analyst.message)</description>
+    <group>ai_analyst_response,ai_analyst_error,</group>
     <options>no_full_log</options>
   </rule>
 

@@ -28,6 +28,9 @@ export class AnalystApi {
   feedback = (id: string, label: Classification, comment = '') => this.post<Incident>(`${API_BASE}/incidents/${enc(id)}/feedback`, { label, comment });
   retriage = (id: string) => this.post<Incident>(`${API_BASE}/incidents/${enc(id)}/retriage`);
   resendEmail = (id: string) => this.post<Incident>(`${API_BASE}/incidents/${enc(id)}/email`);
+  investigate = (id: string) => this.post<Incident>(`${API_BASE}/incidents/${enc(id)}/investigate`);
+  decideResponse = (id: string, action: string, decision: 'approved' | 'rejected', comment = '') =>
+    this.post<Incident>(`${API_BASE}/incidents/${enc(id)}/response/${enc(action)}`, { decision, comment });
 
   clients = () => this.get<Client[]>(`${API_BASE}/clients`);
   createClient = (c: ClientInput) => this.post<Client>(`${API_BASE}/clients`, c);

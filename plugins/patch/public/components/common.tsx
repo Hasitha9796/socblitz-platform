@@ -3,7 +3,7 @@ import {
   EuiBadge, EuiCallOut, EuiFlexGroup, EuiFlexItem, EuiLoadingSpinner, EuiPanel, EuiStat, EuiText, EuiIcon, EuiToolTip, EuiFormRow, EuiRadioGroup, EuiComboBox, EuiSpacer,
   EuiSelect, EuiHealth, EuiProgress,
 } from '@elastic/eui';
-import { AgentOption, Compliance, COMPLIANCE_COLOR, COMPLIANCE_LABEL, JobTargets, OsFamily, RebootPolicy, RunStatus, Severity, SEVERITY_COLOR, TargetState } from '../../common';
+import { AgentOption, Compliance, COMPLIANCE_COLOR, COMPLIANCE_LABEL, JobTargets, OsFamily, RebootPolicy, RunStatus, Severity, SEVERITY_COLOR, TargetState, Priority, PRIORITY_COLOR, PRIORITY_LABEL } from '../../common';
 
 export const ErrorCallout = ({ error, title = 'Something went wrong' }: { error?: string | null; title?: string }) =>
   error ? <EuiCallOut title={title} color="danger" iconType="alert"><p>{error}</p></EuiCallOut> : null;
@@ -118,3 +118,28 @@ export const RebootSelect = ({ value, onChange }: { value: RebootPolicy; onChang
 export const RunProgress = ({ done, total }: { done: number; total: number }) => (
   <div style={{ minWidth: 120 }}><EuiProgress value={done} max={Math.max(1, total)} size="s" color="primary" /><EuiText size="xs" color="subdued">{done}/{total}</EuiText></div>
 );
+
+export const PriorityBadge = ({ priority, count }: { priority?: Priority; count?: number }) =>
+  priority ? <EuiToolTip content={PRIORITY_LABEL[priority]}><EuiBadge color={PRIORITY_COLOR[priority]} style={{ color: priority === 'P3' ? '#000' : undefined }}>{count !== undefined ? `${count} ` : ''}{priority}</EuiBadge></EuiToolTip> : <EuiText size="xs" color="subdued">—</EuiText>;
+
+export const KevBadge = ({ ransomware, due }: { ransomware?: boolean; due?: string }) => (
+  <EuiToolTip content={`CISA Known Exploited Vulnerability — exploited in the wild${ransomware ? ', used by ransomware' : ''}${due ? `. CISA due date ${new Date(due).toLocaleDateString()}` : ''}`}>
+    <EuiBadge color="#9b1c1c" iconType={ransomware ? 'bug' : 'alert'}>KEV</EuiBadge>
+  </EuiToolTip>
+);
+
+export const fmtEpss = (epss?: number) => (typeof epss === 'number' ? `${(100 * epss).toFixed(epss >= 0.1 ? 0 : epss >= 0.01 ? 1 : 2)}%` : '—');
+
+/** 0-100 (CVE) or 0-1000 (host) risk as a coloured number. */
+export const RiskValue = ({ risk, max = 100, factors }: { risk?: number; max?: number; factors?: string[] }) => {
+  if (risk === undefined) return <EuiText size="xs" color="subdued">—</EuiText>;
+  const r = risk / max;
+  const color = r >= 0.8 ? '#bd271e' : r >= 0.65 ? '#e7664c' : r >= 0.45 ? '#b9a33a' : '#69707d';
+  const v = <strong style={{ color }}>{risk}</strong>;
+  return factors?.length ? <EuiToolTip content={<div>{factors.map((f, i) => <div key={i}>{f}</div>)}</div>}><span>{v}</span></EuiToolTip> : v;
+};
+
+export const CRITICALITY_LABEL: Record<number, string> = { 1: '1 · minimal', 2: '2 · low', 3: '3 · standard', 4: '4 · high', 5: '5 · crown jewel' };
+
+/** Trigger a browser download of a URL (same-origin, uses the session cookie). */
+export const download = (url: string) => { const a = document.createElement('a'); a.href = url; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); };

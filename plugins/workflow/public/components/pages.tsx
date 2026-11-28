@@ -136,7 +136,7 @@ export const RunPage = ({ api, core, id, canWrite }: { api: WorkflowApi; core: C
       <EuiFlexGroup alignItems="center" gutterSize="s">
         <EuiFlexItem grow={false}><EuiButtonEmpty iconType="arrowLeft" size="s" onClick={() => history.push('/runs')}>Runs</EuiButtonEmpty></EuiFlexItem>
         <EuiFlexItem><EuiTitle size="s"><h2>{run.workflow_name}</h2></EuiTitle></EuiFlexItem>
-        <EuiFlexItem grow={false}><EuiButtonEmpty size="s" iconType="pencil" onClick={() => history.push(`/workflows/${run.workflow_id}`)}>Open workflow</EuiButtonEmpty></EuiFlexItem>
+        {!run.workflow_id.startsWith('adhoc:') && <EuiFlexItem grow={false}><EuiButtonEmpty size="s" iconType="pencil" onClick={() => history.push(`/workflows/${run.workflow_id}`)}>Open workflow</EuiButtonEmpty></EuiFlexItem>}
       </EuiFlexGroup>
       <EuiSpacer size="s" />
       <RunView run={run} api={api} core={core} canWrite={canWrite} onChange={(r) => r && setRun(r)} />

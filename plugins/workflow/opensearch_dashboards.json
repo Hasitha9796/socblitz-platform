@@ -1,6 +1,6 @@
 {
   "id": "socblitzWorkflow",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "opensearchDashboardsVersion": "2.19.5",
   "server": true,
   "ui": true,

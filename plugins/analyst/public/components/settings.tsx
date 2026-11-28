@@ -3,7 +3,7 @@ import {
   EuiButton, EuiButtonEmpty, EuiCallOut, EuiDescribedFormGroup, EuiFieldNumber, EuiFieldPassword, EuiFieldText, EuiFlexGroup, EuiFlexItem, EuiForm, EuiFormRow,
   EuiPanel, EuiSelect, EuiSpacer, EuiSwitch, EuiText, EuiTextArea, EuiTitle, EuiButtonGroup, EuiRange,
 } from '@elastic/eui';
-import { AnalystSettings, MODELS, SECRET_MASK } from '../../common';
+import { AnalystSettings, MODELS, SECRET_MASK, SEVERITIES } from '../../common';
 import type { AppDeps } from './app';
 import { ago, ErrorCallout, Loading, useAsync } from './common';
 
@@ -102,6 +102,32 @@ export const SettingsPage = ({ api, core, canWrite }: AppDeps) => {
         <EuiFormRow label="Never auto-close at rule level ≥" helpText="Protects the most severe detections: a false-positive verdict on these goes to review." fullWidth>{num('never_close_level', 1, 17)}</EuiFormRow>
         <EuiFormRow label="Repeat decisions for (hours)" helpText="A repeat of a confidently closed (or analyst-confirmed) incident on the same rule, agent and entity is closed without a new investigation; a repeat of an escalation with its case still open is added to that case. 0 = always investigate." fullWidth>{num('precedent_hours', 0, 720)}</EuiFormRow>
         <EuiFormRow label="Case assignee" helpText="Dashboard user who owns AI-opened cases. Empty = unassigned." fullWidth><EuiFieldText fullWidth value={form.case_assignee} onChange={(e) => set({ case_assignee: e.target.value })} disabled={dis} /></EuiFormRow>
+      </EuiDescribedFormGroup>
+      <EuiDescribedFormGroup title={<h3>Investigation &amp; response</h3>} description={<p>
+        After an escalation, a second agent investigates in depth — timeline, other affected hosts, process lineage, exposure — posts the report to the case and
+        proposes containment. Proposals are checked (same client only, targets must appear in the evidence, no internal IPs or built-in accounts) and run through
+        <b> Workflows</b>, so its kill switch, protected lists and live-action budget apply. Start with <b>simulate</b>: approved actions are recorded as "would have…".
+      </p>}>
+        <EuiFormRow fullWidth><EuiSwitch label="Investigate escalations in depth" checked={form.investigate_enabled} onChange={(e) => set({ investigate_enabled: e.target.checked })} disabled={dis} /></EuiFormRow>
+        <EuiFormRow label="Investigate escalations at severity ≥" fullWidth>
+          <EuiSelect fullWidth value={form.investigate_min_severity} options={SEVERITIES.map((x) => ({ value: x, text: x }))} onChange={(e) => set({ investigate_min_severity: e.target.value as any })} disabled={dis} />
+        </EuiFormRow>
+        <EuiFormRow label="Investigation model" helpText="A stronger model pays off here; triage can stay on a cheaper one." fullWidth>
+          <EuiSelect fullWidth value={form.investigate_model} options={[{ value: '', text: 'same as triage' }, ...MODELS]} onChange={(e) => set({ investigate_model: e.target.value })} disabled={dis} />
+        </EuiFormRow>
+        <EuiFormRow label="Tool calls per investigation (max)" fullWidth>{num('investigate_max_tool_calls', 4, 60)}</EuiFormRow>
+        <EuiFormRow label="Containment" fullWidth>
+          <EuiSelect fullWidth value={form.response_mode} onChange={(e) => set({ response_mode: e.target.value as any })} disabled={dis} options={[
+            { value: 'off', text: 'Off — investigate only, propose nothing' },
+            { value: 'propose', text: 'Propose — every action needs an analyst (recommended)' },
+            { value: 'auto_low_risk', text: 'Auto low-risk — evidence collection and ≤24 h blocks of the attacking IP run on their own' },
+          ]} />
+        </EuiFormRow>
+        <EuiFormRow label="Approved actions run" fullWidth>
+          <EuiButtonGroup legend="Containment mode" isDisabled={dis} idSelected={form.response_containment} onChange={(id) => set({ response_containment: id as any })}
+            options={[{ id: 'simulate', label: 'Simulated' }, { id: 'live', label: 'Live' }]} />
+        </EuiFormRow>
+        {form.response_containment === 'live' && <EuiCallOut size="s" color="danger" iconType="alert" title="Live: approved actions change endpoints and firewalls." />}
       </EuiDescribedFormGroup>
       <EuiDescribedFormGroup title={<h3>Budget</h3>} description={<p>Over budget, incidents wait in the queue (and go to review after 24 h). Repeats handled by precedent cost nothing.</p>}>
         <EuiFormRow label="Investigations per hour (max)" fullWidth>{num('max_triage_per_hour', 1, 1000)}</EuiFormRow>

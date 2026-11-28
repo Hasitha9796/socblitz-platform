@@ -4,7 +4,7 @@ import {
   EuiAccordion, EuiBadge, EuiButton, EuiButtonEmpty, EuiCallOut, EuiCodeBlock, EuiDescriptionList, EuiFlexGroup, EuiFlexItem, EuiLink, EuiPanel,
   EuiSpacer, EuiText, EuiTextArea, EuiTitle, EuiFormRow, EuiSelect, EuiHealth, EuiBasicTable,
 } from '@elastic/eui';
-import { Classification, CLASSIFICATION_LABEL, Incident } from '../../common';
+import { Classification, CLASSIFICATION_LABEL, Incident, RESPONSE_LABEL, ResponseAction, ResponseStatus } from '../../common';
 import type { AppDeps } from './app';
 import { caseUrl, ErrorCallout, fmtTs, Loading, SeverityBadge, StatusBadge, usd, useAsync, VerdictBadge } from './common';
 
@@ -36,6 +36,117 @@ const Feedback = ({ inc, api, core, onChange }: AppDeps & { inc: Incident; onCha
       {willClose && <EuiText size="xs" color="subdued"><p>Saving closes the incident{inc.case ? ' (the case stays open for you to resolve)' : ''}.</p></EuiText>}
       <EuiSpacer size="s" />
       <EuiButton size="s" fill isLoading={busy} onClick={() => submit(label, comment)}>Save label</EuiButton>
+    </EuiPanel>
+  );
+};
+
+const RESPONSE_COLOR: Record<ResponseStatus, string> = {
+  proposed: 'warning', rejected: 'default', blocked: 'default', running: 'primary', done: 'success', simulated: 'accent', skipped: 'default', failed: 'danger',
+};
+const RISK_COLOR: Record<string, string> = { low: 'success', medium: 'warning', high: 'danger' };
+const dur = (s: number) => (!s ? 'permanent' : s >= 3600 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 60)} min`);
+const target = (a: ResponseAction) =>
+  a.type === 'block_ip' ? `${a.ip} on ${a.agent?.name ?? '?'} (${dur(a.duration_s)})`
+  : a.type === 'disable_account' ? `${a.user} on ${a.agent?.name ?? '?'} (${dur(a.duration_s)})`
+  : a.agent?.name ?? '?';
+
+const ResponsePanel = ({ inc, api, core, canWrite, onChange }: AppDeps & { inc: Incident; onChange: (i: Incident) => void }) => {
+  const [busy, setBusy] = useState<string>();
+  const [comment, setComment] = useState('');
+  const actions = inc.response ?? [];
+  if (!actions.length) return null;
+  const decide = async (a: ResponseAction, d: 'approved' | 'rejected') => {
+    setBusy(a.id);
+    try {
+      onChange(await api.decideResponse(inc.id, a.id, d, comment));
+      setComment('');
+      core.notifications.toasts.addSuccess(d === 'approved' ? `${RESPONSE_LABEL[a.type]} started — the result appears here and on the case` : 'Rejected');
+    } catch (e: any) { core.notifications.toasts.addDanger(e.message); } finally { setBusy(undefined); }
+  };
+  const pending = actions.some((a) => a.status === 'proposed');
+  return (
+    <EuiPanel hasBorder paddingSize="m" color={pending ? 'warning' : undefined}>
+      <EuiTitle size="xxs"><h3>Proposed containment</h3></EuiTitle>
+      <EuiText size="xs" color="subdued"><p>Proposed by the AI investigation, checked by the engine, executed by Workflows (protected lists, kill switch and live budget apply).</p></EuiText>
+      <EuiSpacer size="s" />
+      {actions.map((a) => (
+        <div key={a.id} style={{ borderTop: '1px solid rgba(128,128,128,0.2)', padding: '8px 0' }}>
+          <EuiFlexGroup gutterSize="xs" alignItems="center" wrap responsive={false}>
+            <EuiFlexItem grow={false}><b>{RESPONSE_LABEL[a.type]}</b></EuiFlexItem>
+            <EuiFlexItem grow={false}><EuiBadge color={RISK_COLOR[a.risk] ?? 'default'}>risk {a.risk}</EuiBadge></EuiFlexItem>
+            <EuiFlexItem grow={false}><EuiBadge color={RESPONSE_COLOR[a.status]}>{a.status}{a.auto ? ' (auto)' : ''}</EuiBadge></EuiFlexItem>
+          </EuiFlexGroup>
+          <EuiText size="xs">
+            <p style={{ margin: '4px 0' }}><code>{target(a)}</code></p>
+            <p style={{ margin: '4px 0' }}>{a.reason}</p>
+            {a.detail && <p style={{ margin: '4px 0', opacity: 0.8 }}>{a.status === 'blocked' ? 'Not allowed: ' : ''}{a.detail}</p>}
+            {a.decided_by && <p style={{ margin: '4px 0', opacity: 0.7 }}>{a.status === 'rejected' ? 'Rejected' : 'Approved'} by {a.decided_by} {fmtTs(a.decided_at)}{a.comment ? ` — ${a.comment}` : ''}{a.run_id ? ` · run ${a.run_id}` : ''}</p>}
+          </EuiText>
+          {a.status === 'proposed' && canWrite && (
+            <EuiFlexGroup gutterSize="s" responsive={false}>
+              <EuiFlexItem grow={false}><EuiButton size="s" fill color={a.risk === 'high' ? 'danger' : 'primary'} iconType="check" isLoading={busy === a.id} isDisabled={!!busy} onClick={() => decide(a, 'approved')}>Approve</EuiButton></EuiFlexItem>
+              <EuiFlexItem grow={false}><EuiButtonEmpty size="s" iconType="cross" isDisabled={!!busy} onClick={() => decide(a, 'rejected')}>Reject</EuiButtonEmpty></EuiFlexItem>
+            </EuiFlexGroup>
+          )}
+        </div>
+      ))}
+      {pending && canWrite && <EuiFormRow label="Comment (optional, saved with your decision)" fullWidth><EuiTextArea fullWidth rows={1} value={comment} onChange={(e) => setComment(e.target.value)} /></EuiFormRow>}
+    </EuiPanel>
+  );
+};
+
+const SIG_COLOR: Record<string, string> = { initial_access: 'danger', execution: 'danger', persistence: 'warning', privilege: 'warning', lateral: 'danger', exfiltration: 'danger', impact: 'danger', defense_evasion: 'warning', discovery: 'primary' };
+
+const InvestigationPanel = ({ inc }: { inc: Incident }) => {
+  const d = inc.investigation;
+  if (!d) return null;
+  return (
+    <EuiPanel hasBorder paddingSize="m">
+      <EuiFlexGroup gutterSize="s" alignItems="center" responsive={false} wrap>
+        <EuiFlexItem grow={false}><EuiTitle size="xxs"><h3>Deep investigation</h3></EuiTitle></EuiFlexItem>
+        {d.status === 'done' && <EuiFlexItem grow={false}><EuiBadge color={d.attack_status === 'ongoing' ? 'danger' : d.attack_status === 'unsuccessful' ? 'success' : 'default'}>attack {d.attack_status}</EuiBadge></EuiFlexItem>}
+        {d.status === 'done' && <EuiFlexItem grow={false}><EuiText size="xs" color="subdued">{Math.round((d.confidence ?? 0) * 100)}% confidence</EuiText></EuiFlexItem>}
+      </EuiFlexGroup>
+      <EuiSpacer size="s" />
+      {d.status === 'running' && <EuiText size="s" color="subdued">Investigating since {fmtTs(d.started_at)}…</EuiText>}
+      {d.status === 'failed' && <EuiCallOut size="s" color="danger" title={d.error ?? 'failed'} />}
+      {d.status === 'done' && (
+        <EuiText size="s">
+          <h4>What happened</h4><p style={{ whiteSpace: 'pre-wrap' }}>{d.narrative}</p>
+          <h4>Root cause</h4><p>{d.root_cause}</p>
+          <h4>Impact</h4><p>{d.impact}</p>
+          {d.scope && <p><b>Hosts:</b> {d.scope.hosts.join(', ') || '—'}<br /><b>Users:</b> {d.scope.users.join(', ') || '—'}<br /><b>IPs:</b> {d.scope.ips.join(', ') || '—'}</p>}
+          {!!d.mitre?.length && <p>{d.mitre.map((m) => <EuiBadge key={m} color="hollow">{m}</EuiBadge>)}</p>}
+          {!!d.open_questions?.length && <><h4>Still to check</h4><ul>{d.open_questions.map((q, i) => <li key={i}>{q}</li>)}</ul></>}
+        </EuiText>
+      )}
+      {!!d.timeline?.length && (
+        <>
+          <EuiSpacer size="s" />
+          <EuiTitle size="xxs"><h4>Timeline</h4></EuiTitle>
+          <EuiBasicTable compressed items={d.timeline as any[]} columns={[
+            { field: 'ts', name: 'Time', width: '170px', render: (t: string) => fmtTs(t) },
+            { field: 'host', name: 'Host', width: '130px', truncateText: true },
+            { field: 'event', name: 'Event' },
+            { field: 'significance', name: '', width: '120px', render: (x: string) => (x && x !== 'context' && x !== 'other' ? <EuiBadge color={SIG_COLOR[x] ?? 'default'}>{x.replace('_', ' ')}</EuiBadge> : null) },
+          ]} />
+        </>
+      )}
+      {!!d.trace?.length && (
+        <>
+          <EuiSpacer size="s" />
+          <EuiAccordion id="deeptrace" buttonContent={<EuiText size="xs"><b>{d.trace.length} tool calls</b></EuiText>}>
+            {d.trace.map((t, i) => (
+              <EuiAccordion key={i} id={`d${i}`} paddingSize="s" buttonContent={
+                <EuiText size="xs"><b>{t.tool}</b> {Object.values(t.input ?? {}).filter((x) => x !== '').join(' · ')} {t.error ? <EuiBadge color="danger">error</EuiBadge> : null} <span style={{ opacity: 0.6 }}>{t.ms} ms</span></EuiText>
+              }>
+                <EuiCodeBlock language="json" fontSize="s" paddingSize="s" overflowHeight={300} isCopyable>{pretty(t.output)}</EuiCodeBlock>
+              </EuiAccordion>
+            ))}
+          </EuiAccordion>
+        </>
+      )}
+      {d.usage && <EuiText size="xs" color="subdued"><p>{d.usage.served_by ?? d.usage.model} · {d.usage.turns} turns · {(d.usage.ms / 1000).toFixed(1)} s · {usd(d.usage.cost)} · started by {d.started_by}</p></EuiText>}
     </EuiPanel>
   );
 };
@@ -81,12 +192,18 @@ export const IncidentPage = (deps: AppDeps & { id: string }) => {
   const history = useHistory();
   const { data: inc, error, setData } = useAsync(() => api.incident(id), [id], { intervalMs: 10000 });
   const [busy, setBusy] = useState(false);
+  const [deepBusy, setDeepBusy] = useState(false);
   if (!inc) return error ? <ErrorCallout error={error} /> : <Loading />;
   const v = inc.verdict;
   const retriage = async () => {
     setBusy(true);
     try { setData(await api.retriage(inc.id)); } catch (e: any) { core.notifications.toasts.addDanger(e.message); } finally { setBusy(false); }
   };
+  const deep = async () => {
+    setDeepBusy(true);
+    try { setData(await api.investigate(inc.id)); } catch (e: any) { core.notifications.toasts.addDanger(e.message); } finally { setDeepBusy(false); }
+  };
+  const deepRunning = deepBusy || inc.investigation?.status === 'running';
   return (
     <>
       <EuiFlexGroup alignItems="center" gutterSize="s" wrap>
@@ -95,7 +212,8 @@ export const IncidentPage = (deps: AppDeps & { id: string }) => {
         <EuiFlexItem grow={false}><StatusBadge status={inc.status} /></EuiFlexItem>
         <EuiFlexItem grow={false}><VerdictBadge cls={v?.classification} confidence={v?.confidence} /></EuiFlexItem>
         <EuiFlexItem grow={false}><SeverityBadge severity={v?.severity} /></EuiFlexItem>
-        <EuiFlexItem grow={false}><EuiButton size="s" iconType="refresh" isLoading={busy || inc.status === 'triaging'} isDisabled={!canWrite} onClick={retriage}>{inc.status === 'triaging' ? 'Investigating…' : 'Investigate again'}</EuiButton></EuiFlexItem>
+        <EuiFlexItem grow={false}><EuiButton size="s" iconType="refresh" isLoading={busy || inc.status === 'triaging'} isDisabled={!canWrite} onClick={retriage}>{inc.status === 'triaging' ? 'Investigating…' : 'Triage again'}</EuiButton></EuiFlexItem>
+        {v && <EuiFlexItem grow={false}><EuiButton size="s" iconType="inspect" isLoading={deepRunning} isDisabled={!canWrite || inc.status === 'triaging'} onClick={deep}>{deepRunning ? 'Investigating in depth…' : inc.investigation ? 'Investigate in depth again' : 'Investigate in depth'}</EuiButton></EuiFlexItem>}
       </EuiFlexGroup>
       <EuiSpacer size="m" />
       {inc.note && <><EuiCallOut size="s" color={inc.status === 'review' ? 'warning' : 'primary'} iconType="iInCircle" title={inc.note} /><EuiSpacer size="s" /></>}
@@ -103,7 +221,7 @@ export const IncidentPage = (deps: AppDeps & { id: string }) => {
       <EuiFlexGroup gutterSize="m" wrap>
         <EuiFlexItem style={{ minWidth: 420 }} grow={3}>
           <EuiPanel hasBorder paddingSize="m">
-            <EuiTitle size="xxs"><h3>AI verdict</h3></EuiTitle>
+            <EuiTitle size="xxs"><h3>AI triage verdict</h3></EuiTitle>
             <EuiSpacer size="s" />
             {!v ? <EuiText size="s" color="subdued">{inc.status === 'triaging' ? 'Investigating…' : inc.status === 'queued' ? 'Waiting in the queue.' : 'No verdict.'}</EuiText> : (
               <EuiText size="s">
@@ -119,9 +237,10 @@ export const IncidentPage = (deps: AppDeps & { id: string }) => {
               </EuiText>
             )}
           </EuiPanel>
+          {inc.investigation && <><EuiSpacer size="m" /><InvestigationPanel inc={inc} /></>}
           <EuiSpacer size="m" />
           <EuiPanel hasBorder paddingSize="m">
-            <EuiTitle size="xxs"><h3>Investigation ({inc.trace?.length ?? 0} tool calls)</h3></EuiTitle>
+            <EuiTitle size="xxs"><h3>Triage ({inc.trace?.length ?? 0} tool calls)</h3></EuiTitle>
             <EuiSpacer size="s" />
             {(inc.trace ?? []).map((t, i) => (
               <EuiAccordion key={i} id={`t${i}`} paddingSize="s" buttonContent={
@@ -140,6 +259,7 @@ export const IncidentPage = (deps: AppDeps & { id: string }) => {
           </EuiPanel>
         </EuiFlexItem>
         <EuiFlexItem style={{ minWidth: 320 }} grow={2}>
+          {!!inc.response?.length && <><ResponsePanel {...deps} inc={inc} onChange={setData} /><EuiSpacer size="m" /></>}
           <EuiPanel hasBorder paddingSize="m">
             <EuiTitle size="xxs"><h3>Incident</h3></EuiTitle>
             <EuiSpacer size="s" />

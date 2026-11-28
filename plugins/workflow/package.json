@@ -1,6 +1,6 @@
 {
   "name": "socblitz-workflow",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "SocBlitz Workflows — SOAR-style response playbooks for the Wazuh dashboard: alert triggers, enrichment, decisions, approvals, containment (Wazuh active response, Digital Forensics isolation), case management and notifications, with simulate/live modes and a library of MDR scenarios.",
   "license": "Apache-2.0",
   "main": "target/server/index.js",

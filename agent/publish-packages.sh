@@ -36,6 +36,10 @@ fi
 log "Publishing $(ls "${DIST}" | wc -l) file(s) to ${WWW}"
 mkdir -p "${WWW}"
 cp -f "${DIST}"/* "${WWW}/"
+# Drop what the build superseded, or the Deploy tab keeps offering it.
+for f in "${WWW}"/*; do
+  [[ -e "${DIST}/$(basename "${f}")" ]] || { log "removing superseded $(basename "${f}")"; rm -f "${f}"; }
+done
 chmod 0644 "${WWW}"/*
 # nginx serves these; the dashboard only reads the directory listing.
 chown -R root:root "${WWW}"
@@ -86,12 +90,17 @@ import re, sys
 conf, www, base, manager = sys.argv[1:5]
 begin = "# >>> SocBlitz agent packages (managed) >>>"
 end   = "# <<< SocBlitz agent packages <<<"
+text = open(conf).read()
+# Other settings can share this block (socblitz_agents.scheduler); only ours are replaced.
+ours = ("socblitz_agents.packagesPath:", "socblitz_agents.downloadBase:", "socblitz_agents.managerAddress:")
+old = re.search(re.escape(begin) + r"\n(.*?)" + re.escape(end), text, flags=re.S)
+kept = [l for l in old.group(1).splitlines() if l.strip() and not l.startswith(ours)] if old else []
 block = "\n".join([begin,
                    f"socblitz_agents.packagesPath: {www}",
                    f"socblitz_agents.downloadBase: {base}",
                    f"socblitz_agents.managerAddress: {manager}",
+                   *kept,
                    end, ""])
-text = open(conf).read()
 if begin in text:
     text = re.sub(re.escape(begin) + r".*?" + re.escape(end) + r"\n?", block, text, flags=re.S)
 else:

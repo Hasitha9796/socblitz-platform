@@ -2,11 +2,39 @@ import React, { useState } from 'react';
 import { useHistory } from 'react-router-dom';
 import {
   EuiBasicTable, EuiInMemoryTable, EuiButton, EuiButtonEmpty, EuiDescriptionList, EuiFlexGroup, EuiFlexItem, EuiLink, EuiPanel, EuiSpacer, EuiText, EuiTitle, EuiHealth, EuiTabbedContent, EuiBadge,
-  EuiFieldSearch, EuiSwitch, EuiToolTip, EuiCallOut,
+  EuiFieldSearch, EuiSwitch, EuiToolTip, EuiCallOut, EuiSelect, EuiFieldText, EuiFormRow,
 } from '@elastic/eui';
-import { PatchUpdate, RebootPolicy, VulnRow, Severity } from '../../common';
+import { PatchUpdate, RebootPolicy, VulnRow, Severity, Priority, PatchHost } from '../../common';
+import { FixCell } from './cve_detail';
+import { ExceptionFlyout } from './exception_flyout';
 import type { AppDeps } from './app';
-import { ErrorCallout, Loading, SevBadge, ScoreBar, OsIcon, ComplianceBadge, ago, fmtTs, fmtBytes, daysSince, useAsync, RebootSelect } from './common';
+import { ErrorCallout, Loading, SevBadge, ScoreBar, OsIcon, ComplianceBadge, ago, fmtTs, fmtBytes, daysSince, useAsync, RebootSelect, PriorityBadge, KevBadge, RiskValue, fmtEpss, CRITICALITY_LABEL } from './common';
+
+/** Asset context: criticality 1-5, internet exposure, owner — feeds the risk score. */
+const ContextEditor = ({ api, core, host, canWrite, onSaved }: { api: any; core: any; host: PatchHost; canWrite: boolean; onSaved: () => void }) => {
+  const [crit, setCrit] = useState<string>(host.criticality_override ? String(host.criticality_override) : '');
+  const [inet, setInet] = useState(Boolean(host.internet_facing));
+  const [owner, setOwner] = useState(host.owner ?? '');
+  const [saving, setSaving] = useState(false);
+  const dirty = crit !== (host.criticality_override ? String(host.criticality_override) : '') || inet !== Boolean(host.internet_facing) || owner !== (host.owner ?? '');
+  const save = async () => {
+    setSaving(true);
+    try { await api.hostContext(host.id, { criticality_override: crit ? Number(crit) : null, internet_facing: inet, owner }); core.notifications.toasts.addSuccess('Asset context saved — risk is being re-scored'); setTimeout(onSaved, 4000); }
+    catch (e: any) { core.notifications.toasts.addDanger(e.message); } finally { setSaving(false); }
+  };
+  return (
+    <EuiFlexGroup gutterSize="s" alignItems="flexEnd" wrap responsive={false}>
+      <EuiFlexItem grow={false} style={{ minWidth: 190 }}>
+        <EuiFormRow label="Criticality" display="rowCompressed">
+          <EuiSelect compressed disabled={!canWrite} value={crit} onChange={(e) => setCrit(e.target.value)} options={[{ value: '', text: `from groups (${host.criticality_override ? '—' : host.criticality ?? 3})` }, ...[1, 2, 3, 4, 5].map((n) => ({ value: String(n), text: CRITICALITY_LABEL[n] }))]} />
+        </EuiFormRow>
+      </EuiFlexItem>
+      <EuiFlexItem grow={false}><EuiFormRow display="rowCompressed" hasEmptyLabelSpace><EuiSwitch compressed disabled={!canWrite} label="Internet-facing" checked={inet} onChange={(e) => setInet(e.target.checked)} /></EuiFormRow></EuiFlexItem>
+      <EuiFlexItem style={{ minWidth: 140 }}><EuiFormRow label="Owner" display="rowCompressed"><EuiFieldText compressed disabled={!canWrite} value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="team / person" /></EuiFormRow></EuiFlexItem>
+      {canWrite && <EuiFlexItem grow={false}><EuiButton size="s" isDisabled={!dirty} isLoading={saving} onClick={save}>Save</EuiButton></EuiFlexItem>}
+    </EuiFlexGroup>
+  );
+};
 import { RunFlyout, RunsTable } from './run_flyout';
 
 export const HostPage = ({ api, core, id }: AppDeps & { id: string }) => {
@@ -20,6 +48,8 @@ export const HostPage = ({ api, core, id }: AppDeps & { id: string }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [secOnly, setSecOnly] = useState(false);
+  const [showInactive, setShowInactive] = useState(false);
+  const [excFor, setExcFor] = useState<string[] | null>(null);
   if (error) return <ErrorCallout error={error} title="Could not load the host" />;
   if (!data) return <Loading />;
   const { host, updates, vulns, runs } = data;
@@ -77,30 +107,38 @@ export const HostPage = ({ api, core, id }: AppDeps & { id: string }) => {
   const vulnsTab = (
     <>
       <EuiSpacer size="s" />
-      {vulns.length >= 10000 && <EuiText size="xs" color="subdued">Showing the first 10 000 findings (highest severity first) of {host.vulns_total}.</EuiText>}
+      {vulns.length >= 10000 && <EuiText size="xs" color="subdued">Showing the first 10 000 findings (highest severity first).</EuiText>}
+      {(host.vulns_inactive_kernel ?? 0) > 0 && <EuiSwitch compressed label={`Show ${host.vulns_inactive_kernel} finding(s) on kernels that are installed but not running`} checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />}
+      <EuiSpacer size="s" />
       {vulns.length === 0 ? <EuiText size="s" color="subdued">The vulnerability detector reports nothing for this host.</EuiText> : (
         // In-memory table: 10 000 rows are sorted/filtered in memory but only one page is rendered.
         <EuiInMemoryTable<VulnRow>
-          items={vulns}
+          items={showInactive ? vulns : vulns.filter((r) => !r.inactive_kernel)}
           itemId={(r: VulnRow) => `${r.cve}:${r.package}`}
           tableLayout="auto"
           pagination={{ initialPageSize: 50, pageSizeOptions: [25, 50, 100, 250] }}
-          sorting={{ sort: { field: 'score', direction: 'desc' } }}
+          sorting={{ sort: { field: 'risk', direction: 'desc' } }}
           search={{
             box: { incremental: true, placeholder: 'CVE, package…' },
             filters: [
               { type: 'field_value_selection', field: 'severity', name: 'Severity', multiSelect: 'or', options: ['Critical', 'High', 'Medium', 'Low', 'Untriaged'].map((v) => ({ value: v })) },
-              { type: 'field_value_toggle', field: 'fix_available', name: 'Fix available', value: true },
+              { type: 'field_value_selection', field: 'priority', name: 'Priority', multiSelect: 'or', options: ['P1', 'P2', 'P3', 'P4'].map((v) => ({ value: v })) },
+              { type: 'field_value_toggle', field: 'kev', name: 'KEV', value: true },
+              { type: 'field_value_toggle', field: 'fix_available', name: 'Update available', value: true },
+              { type: 'field_value_toggle', field: 'fixed_by_reboot', name: 'Fixed by reboot', value: true },
             ],
           }}
           columns={[
-            { field: 'cve', name: 'CVE', width: '160px', sortable: true, render: (id: string) => <EuiLink onClick={() => history.push(`/cves/${encodeURIComponent(id)}`)}>{id}</EuiLink> },
-            { field: 'severity', name: 'Severity', width: '110px', sortable: true, render: (s: Severity) => <SevBadge severity={s} /> },
-            { field: 'score', name: 'CVSS', width: '70px', align: 'right' as const, sortable: true, render: (s?: number) => s ?? '—' },
+            { field: 'cve', name: 'CVE', width: '180px', sortable: true, render: (id: string, r: VulnRow) => <span><EuiLink onClick={() => history.push(`/cves/${encodeURIComponent(id)}`)}>{id}</EuiLink>{r.kev ? <> <KevBadge /></> : null}</span> },
+            { field: 'priority', name: 'Prio', width: '60px', sortable: true, render: (p?: Priority) => <PriorityBadge priority={p} /> },
+            { field: 'risk', name: 'Risk', width: '55px', sortable: true, align: 'right' as const, render: (r?: number) => <RiskValue risk={r} /> },
+            { field: 'severity', name: 'Severity', width: '100px', sortable: true, render: (s: Severity, r: VulnRow) => <span><SevBadge severity={s} />{r.score !== undefined ? <small> {r.score}</small> : null}</span> },
+            { field: 'epss', name: 'EPSS', width: '60px', sortable: true, align: 'right' as const, render: (e?: number) => fmtEpss(e) },
             { field: 'package', name: 'Package', sortable: true, render: (p: string, r: VulnRow) => `${p}${r.version ? ` ${r.version}` : ''}` },
             { field: 'condition', name: 'Vulnerable when', truncateText: true, render: (v?: string) => v ?? '—' },
-            { field: 'fix_available', name: 'Fix', width: '180px', sortable: true, render: (f: boolean, r: VulnRow) => (f ? <EuiText size="s" color="success">update to {r.candidate ?? 'newer'}</EuiText> : <EuiText size="xs" color="subdued">no update pending</EuiText>) },
-            { field: 'detected_at', name: 'Detected', width: '100px', sortable: true, render: (d: string) => `${daysSince(d)}d ago` },
+            { field: 'fix_available', name: 'Fix', width: '240px', sortable: true, render: (_: boolean, r: VulnRow) => <FixCell r={r} /> },
+            { field: 'detected_at', name: 'Detected', width: '90px', sortable: true, render: (d: string) => `${daysSince(d)}d ago` },
+            ...(status?.can_write ? [{ name: '', width: '40px', actions: [{ name: 'Exception', description: 'Record an exception for this CVE on this host', icon: 'checkInCircleFilled' as const, type: 'icon' as const, onClick: (r: VulnRow) => setExcFor([r.cve]) }] }] : []),
           ]}
         />
       )}
@@ -124,6 +162,22 @@ export const HostPage = ({ api, core, id }: AppDeps & { id: string }) => {
       </EuiFlexGroup>
       <EuiSpacer size="m" />
       {host.scan_error && <><EuiCallOut size="s" color="warning" iconType="alert" title={host.scanned_at ? 'The last scan reported warnings' : 'The last scan failed'}>{host.scan_error}</EuiCallOut><EuiSpacer size="s" /></>}
+      {(host.vulns_fixed_by_reboot ?? 0) > 0 && (
+        <><EuiCallOut size="s" color="warning" iconType="refresh" title={`A reboot clears ${host.vulns_fixed_by_reboot} kernel CVE(s)`}>
+          Running kernel <code>{host.running_kernel}</code>; kernel <code>{host.pending_kernel}</code> is already installed and does not have them. {canAct && <EuiLink onClick={() => { if (window.confirm(`Reboot ${host.agent_name} in 60 seconds?`)) act('reboot', () => api.rebootHost(host.id), 'Reboot issued'); }}>Reboot now</EuiLink>}
+        </EuiCallOut><EuiSpacer size="s" /></>
+      )}
+      {(host.vulns_inactive_kernel ?? 0) > 0 && (
+        <><EuiCallOut size="s" color="primary" iconType="iInCircle" title={`${host.vulns_inactive_kernel} finding(s) on kernels that are installed but not running are not counted`}>
+          Only the running kernel ({host.running_kernel}) is exposed. Old kernels kept for rollback still show up in the detector; <code>apt autoremove --purge</code> (or <code>dnf remove --oldinstallonly</code>) removes them for good.
+        </EuiCallOut><EuiSpacer size="s" /></>
+      )}
+      {((host.vulns_fix_not_offered ?? 0) + (host.vulns_fix_esm ?? 0)) > 0 && (
+        <><EuiCallOut size="s" color="warning" iconType="alert" title="The vendor has published fixes this host is not being offered">
+          {host.vulns_fix_not_offered > 0 && <p>{host.vulns_fix_not_offered} finding(s): the fixed version is in the vendor's security feed but the host's package sources don't offer it. Usually a missing <code>-security</code> pocket / repository, a pinned mirror, or a stale package index — check <code>/etc/apt/sources.list.d/</code> (or the yum repos) and re-scan.</p>}
+          {host.vulns_fix_esm > 0 && <p>{host.vulns_fix_esm} finding(s): the fix is only published to Ubuntu Pro (ESM). Attach the host with <code>pro attach</code> (free for up to 5 machines) or accept the risk with an exception.</p>}
+        </EuiCallOut><EuiSpacer size="s" /></>
+      )}
       <EuiFlexGroup gutterSize="m">
         <EuiFlexItem>
           <EuiPanel hasShadow={false} hasBorder paddingSize="m">
@@ -131,6 +185,8 @@ export const HostPage = ({ api, core, id }: AppDeps & { id: string }) => {
               { title: 'Agent', description: `${host.id} · ${host.agent_status ?? '—'} · ${host.ip ?? ''}` },
               { title: 'Groups', description: host.groups.join(', ') || '—' },
               { title: 'OS', description: `${host.os_name ?? host.os}${host.kernel ? ` (${host.kernel})` : ''}` },
+              ...(host.pending_kernel ? [{ title: 'Kernel', description: `running ${host.running_kernel}, newer ${host.pending_kernel} installed (needs reboot)` }] : []),
+              ...(host.owner ? [{ title: 'Owner', description: host.owner }] : []),
               { title: 'Package manager', description: host.pkg_manager ?? '—' },
               { title: 'Forensics client', description: host.client_id ? <span>{host.client_online ? <EuiHealth color="success">online</EuiHealth> : <EuiHealth color="danger">offline</EuiHealth>} <small>{host.client_id}</small></span> : 'none enrolled — scans and patching unavailable' },
               { title: 'Last boot', description: host.last_boot ? `${fmtTs(host.last_boot)} (${daysSince(host.last_boot)} days up)` : '—' },
@@ -150,8 +206,22 @@ export const HostPage = ({ api, core, id }: AppDeps & { id: string }) => {
             <EuiSpacer size="s" />
             <EuiText size="s">
               <SevBadge severity="Critical" count={host.vulns.Critical} /> <SevBadge severity="High" count={host.vulns.High} /> <SevBadge severity="Medium" count={host.vulns.Medium} /> <SevBadge severity="Low" count={host.vulns.Low} />
-              {' '}· {overdueTotal} past SLA · {host.vulns_fixable} fixable with pending updates
+              {' '}· {overdueTotal} past SLA · {host.vulns_fixable} fixable with pending updates{host.vulns_excepted ? ` · ${host.vulns_excepted} excepted` : ''}
             </EuiText>
+          </EuiPanel>
+        </EuiFlexItem>
+        <EuiFlexItem>
+          <EuiPanel hasShadow={false} hasBorder paddingSize="m">
+            <EuiFlexGroup alignItems="center" responsive={false} gutterSize="s">
+              <EuiFlexItem grow={false}><EuiTitle size="xs"><h3>Risk</h3></EuiTitle></EuiFlexItem>
+              <EuiFlexItem grow={false}><EuiText size="m"><RiskValue risk={host.risk ?? 0} max={1000} /> <small>/ 1000</small></EuiText></EuiFlexItem>
+              <EuiFlexItem />
+              <EuiFlexItem grow={false}>{host.kev_count ? <KevBadge /> : null} <PriorityBadge priority="P1" count={host.priority?.P1 ?? 0} /> <PriorityBadge priority="P2" count={host.priority?.P2 ?? 0} /></EuiFlexItem>
+            </EuiFlexGroup>
+            <EuiSpacer size="s" />
+            {(host.risk_factors ?? []).length === 0 ? <EuiText size="s" color="success">No open prioritised CVEs.</EuiText> : <EuiText size="s"><ul>{host.risk_factors.map((f, i) => <li key={i}>{f}</li>)}</ul></EuiText>}
+            <EuiSpacer size="s" />
+            <ContextEditor api={api} core={core} host={host} canWrite={Boolean(status?.can_write)} onSaved={reload} />
           </EuiPanel>
         </EuiFlexItem>
       </EuiFlexGroup>
@@ -162,6 +232,7 @@ export const HostPage = ({ api, core, id }: AppDeps & { id: string }) => {
         { id: 'runs', name: `History (${runs.length})`, content: <><EuiSpacer size="s" /><RunsTable runs={runs} onOpen={setOpenRun} /></> },
       ]} />
       {openRun && <RunFlyout api={api} core={core} runId={openRun} onClose={() => setOpenRun(null)} />}
+      {excFor && <ExceptionFlyout api={api} core={core} cves={excFor} agent={{ id: host.id, name: host.agent_name }} onClose={() => setExcFor(null)} onSaved={() => setTimeout(reload, 4000)} />}
     </>
   );
 };

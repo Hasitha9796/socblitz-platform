@@ -1,6 +1,6 @@
 {
   "id": "socblitzPatch",
-  "version": "1.0.4",
+  "version": "1.1.2",
   "opensearchDashboardsVersion": "2.19.5",
   "server": true,
   "ui": true,

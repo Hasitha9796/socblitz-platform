@@ -21,7 +21,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "${HERE}/socblitz-agent.env"
-export WAZUH_VERSION WAZUH_REVISION SOCBLITZ_PKG_REVISION SOCBLITZ_NAME SOCBLITZ_PKG_NAME \
+export WAZUH_VERSION WAZUH_REVISION SOCBLITZ_PKG_REVISION SOCBLITZ_WIN_PKG_REVISION SOCBLITZ_NAME SOCBLITZ_PKG_NAME \
        SOCBLITZ_VENDOR SOCBLITZ_CONTACT SOCBLITZ_EMAIL SOCBLITZ_URL SOCBLITZ_SUMMARY SOCBLITZ_DESCRIPTION
 
 CACHE="${WAZUH_PKG_CACHE:-/var/cache/socblitz/wazuh-agents}"
@@ -40,6 +40,7 @@ done
 MANIFEST="${DIST}/MANIFEST.txt"
 record() {
   local f="$1" forensics="$2"
+  sed -i "\|^$(basename "${f}") |d" "${MANIFEST}"
   printf '%-52s %10s  forensics:%s\n' "$(basename "${f}")" "$(stat -c%s "${f}")" "${forensics}" >> "${MANIFEST}"
   log "built $(basename "${f}") (forensics: ${forensics})"
 }
@@ -89,7 +90,9 @@ need rpmbuild "apt-get install rpm"
 need python3 "apt-get install python3"
 
 mkdir -p "${CACHE}" "${DIST}"
-: > "${MANIFEST}"
+# A partial build keeps the other families' entries: the Deploy tab reads this
+# file to know which packages carry forensics.
+if [[ ${#WANT[@]} -eq 0 ]]; then : > "${MANIFEST}"; else touch "${MANIFEST}"; fi
 log "SocBlitz Agent ${WAZUH_VERSION}-${WAZUH_REVISION}socblitz${SOCBLITZ_PKG_REVISION} -> ${DIST}"
 
 BUILT=0 SKIPPED=0
@@ -108,7 +111,7 @@ for t in "${TARGETS[@]}"; do
   fi
 done
 
-( cd "${DIST}" && sha256sum -- *.deb *.rpm *.exe *.msi *.pkg *.p5p *.tar.gz 2>/dev/null > SHA256SUMS ) || true
+( cd "${DIST}" && sha256sum -- *.deb *.rpm *.exe *.msi *.ps1 *.xml *.pkg *.p5p *.tar.gz 2>/dev/null > SHA256SUMS ) || true
 echo
 log "Done: ${BUILT} package(s) built, ${SKIPPED} skipped."
 cat "${MANIFEST}"

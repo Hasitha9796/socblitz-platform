@@ -2,8 +2,24 @@ import type { OpenSearchClient } from '../../../src/core/server';
 
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
 export interface SocBlitzWorkflowPluginSetup {}
-// eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface SocBlitzWorkflowPluginStart {}
+/**
+ * What other SocBlitz plugins (the AI Analyst) may call: start containment steps
+ * as an ad-hoc run through the normal executor, and read a run back.
+ * Declared structurally on the caller's side too (plugins/analyst
+ * server/services/response.ts) — keep the shapes in sync.
+ */
+export interface SocBlitzWorkflowPluginStart {
+  respond(input: {
+    source: string;
+    name: string;
+    steps: Array<{ id: string; type: string; name?: string; params: Record<string, any> }>;
+    alert: Record<string, any>;
+    containment: 'simulate' | 'live';
+    startedBy: string;
+    manualMinutes?: number;
+  }): Promise<{ id: string; status: string }>;
+  getRun(id: string): Promise<any | undefined>;
+}
 
 export interface QueryResult {
   columns: string[];

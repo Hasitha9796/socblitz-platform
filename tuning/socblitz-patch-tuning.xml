@@ -9,7 +9,8 @@
   socblitz_patch.* fields and these rules make it a first-class Wazuh alert.
 
   socblitz_patch.type        compliance | sla | reboot_pending | new_updates |
-                        patch_ok | patch_failed | reboot
+                        patch_ok | patch_failed | reboot | kev | exception |
+                        exception_expired | rollout_ring | rollout_halted
   socblitz_patch.agent_id    Wazuh agent id          socblitz_patch.agent_name  host
   socblitz_patch.os          linux|windows|darwin    socblitz_patch.compliance  compliant|at_risk|non_compliant
   socblitz_patch.score       0-100                   socblitz_patch.message     human summary
@@ -19,6 +20,9 @@
   new_updates:  socblitz_patch.new_security, socblitz_patch.security_pending, socblitz_patch.updates_pending
   patch_*:      socblitz_patch.run_id, socblitz_patch.job, socblitz_patch.installed, socblitz_patch.failed, socblitz_patch.reboot_required, socblitz_patch.packages
   reboot:       socblitz_patch.run_id, socblitz_patch.ok
+  kev:          socblitz_patch.cve, socblitz_patch.hosts, socblitz_patch.hosts_count, socblitz_patch.fixable, socblitz_patch.kev_due, socblitz_patch.ransomware, socblitz_patch.risk, socblitz_patch.priority
+  exception*:   socblitz_patch.cve, socblitz_patch.exception_type, socblitz_patch.created_by, socblitz_patch.expires_at
+  rollout_*:    socblitz_patch.job, socblitz_patch.ring, socblitz_patch.success_pct, socblitz_patch.run_id
 
   Plain field matches (no frequency windows), so wazuh-logtest exercises
   them directly - samples in tuning/test/patch-events.json.
@@ -117,6 +121,56 @@
     <field name="socblitz_patch.compliance">^compliant$</field>
     <description>Patch compliance: $(socblitz_patch.agent_name) is back to COMPLIANT ($(socblitz_patch.score)/100)</description>
     <group>patch_compliance,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- ===== Threat intel, exceptions, staged rollouts (socblitzPatch 1.1) ===== -->
+
+  <rule id="100811" level="10">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^kev$</field>
+    <description>ACTIVELY EXPLOITED vulnerability on the fleet: $(socblitz_patch.cve) (CISA KEV) - $(socblitz_patch.message)</description>
+    <group>vulnerability_prioritization,cisa_kev,pci_dss_6.2,pci_dss_11.2.1,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_SI.2,nist_800_53_RA.5,tsc_CC7.1,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100812" level="12">
+    <if_sid>100811</if_sid>
+    <field name="socblitz_patch.ransomware">^true$</field>
+    <description>ACTIVELY EXPLOITED vulnerability used by RANSOMWARE on the fleet: $(socblitz_patch.cve) - $(socblitz_patch.message)</description>
+    <group>vulnerability_prioritization,cisa_kev,ransomware,pci_dss_6.2,nist_800_53_SI.2,nist_800_53_RA.5,tsc_CC7.1,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100813" level="3">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^exception$</field>
+    <description>Vulnerability exception recorded: $(socblitz_patch.message)</description>
+    <group>vulnerability_exception,pci_dss_6.2,nist_800_53_RA.7,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100814" level="5">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^exception_expired$</field>
+    <description>Vulnerability exception EXPIRED: $(socblitz_patch.message)</description>
+    <group>vulnerability_exception,pci_dss_6.2,nist_800_53_RA.7,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100815" level="3">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^rollout_ring$</field>
+    <description>Patch rollout: $(socblitz_patch.message)</description>
+    <group>patch_run,patch_rollout,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100816" level="8">
+    <if_sid>100800</if_sid>
+    <field name="socblitz_patch.type">^rollout_halted$</field>
+    <description>Patch rollout HALTED: $(socblitz_patch.message)</description>
+    <group>patch_run,patch_rollout,pci_dss_6.2,nist_800_53_SI.2,</group>
     <options>no_full_log</options>
   </rule>
 

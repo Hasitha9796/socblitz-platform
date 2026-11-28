@@ -12,6 +12,8 @@ import { HostPage } from './host_detail';
 import { UpdatesPage } from './updates';
 import { JobsPage } from './jobs';
 import { SettingsPage } from './settings';
+import { ExceptionsPage } from './exceptions';
+import { ReportsPage } from './reports';
 
 export interface AppDeps { core: CoreStart; api: PatchApi }
 
@@ -21,6 +23,8 @@ const TABS = [
   { id: 'hosts', label: 'Hosts', path: '/hosts' },
   { id: 'updates', label: 'Available updates', path: '/updates' },
   { id: 'jobs', label: 'Patch jobs', path: '/jobs' },
+  { id: 'exceptions', label: 'Exceptions', path: '/exceptions' },
+  { id: 'reports', label: 'Reports', path: '/reports' },
   { id: 'settings', label: 'Settings', path: '/settings' },
 ];
 
@@ -39,8 +43,8 @@ export const PatchApp = ({ history, ...deps }: AppDeps & { history: History }) =
           pageTitle="Vulnerability & Patch Management"
           description={
             <EuiText size="s" color="subdued">
-              What the vulnerability detector found on every host, which of it an available update actually fixes, and the jobs that install
-              those updates — with compliance scores, patch SLAs and reboot tracking, and alerts when any of it slips.
+              Risk-based vulnerability management: what the detector found on every host (running kernels only), ranked by real-world exploitation
+              (CISA KEV, EPSS) and asset criticality, joined with the updates that fix it — staged patch rollouts, exceptions, SLAs, MTTR and alerts.
             </EuiText>
           }
           bottomBorder
@@ -55,6 +59,8 @@ export const PatchApp = ({ history, ...deps }: AppDeps & { history: History }) =
           <Route path="/hosts/:id" render={({ match }) => <HostPage {...deps} id={decodeURIComponent(match.params.id)} />} />
           <Route exact path="/updates" render={() => <UpdatesPage {...deps} />} />
           <Route path="/jobs" render={() => <JobsPage {...deps} />} />
+          <Route exact path="/exceptions" render={() => <ExceptionsPage {...deps} />} />
+          <Route exact path="/reports" render={() => <ReportsPage {...deps} />} />
           <Route exact path="/settings" render={() => <SettingsPage {...deps} />} />
           <Redirect to="/" />
         </Switch>

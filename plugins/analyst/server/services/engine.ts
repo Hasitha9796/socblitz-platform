@@ -25,12 +25,13 @@ import * as yaml from 'js-yaml';
 import type { Logger, OpenSearchClient } from '../../../../src/core/server';
 import {
   AlertRef, AnalystSettings, Classification, Client, DEFAULT_SETTINGS, EngineStatus, Incident, MANUAL_MINUTES_PER_INCIDENT, Overview,
-  SECRET_MASK, SECRET_SETTINGS, severityRank,
+  RESPONSE_LABEL, ResponseAction, SECRET_MASK, SECRET_SETTINGS, severityRank, SEVERITIES,
 } from '../../common';
 import { clientEmail } from './email';
 import { CaseManagement } from './integrations';
-import { investigate, ping, RefusalError } from './llm';
+import { investigate, investigateDeep, ping, RefusalError } from './llm';
 import { ManagerAgent, ManagerApi } from './manager';
+import { autoEligible, Responder, validatePlan, WorkflowContract } from './response';
 import { INDEX, newId, Store } from './store';
 import type { ToolEnv } from './tools';
 
@@ -38,7 +39,7 @@ interface EngineState { id: 'state'; checkpoint?: string; updated_at?: string }
 interface Delta { refs: AlertRef[]; n: number; first: string; last: string; level: number }
 /** One poll's grouping: incidents to create, and alerts to append to existing ones. */
 type Batch = Map<string, { created?: Incident; delta?: Delta }>;
-export interface EngineOptions { scheduler: boolean; wazuhAppConfigPath: string; caseServicePath: string }
+export interface EngineOptions { scheduler: boolean; wazuhAppConfigPath: string; caseServicePath: string; workflows?: () => WorkflowContract | undefined }
 
 const OVERLAP_MS = 120000;
 const BATCH = 500;
@@ -48,7 +49,8 @@ const ACTOR = 'ai-analyst';
 const BAD: Classification[] = ['true_positive', 'suspicious'];
 const OK: Classification[] = ['false_positive', 'benign'];
 /** Incident fields written by triage / human decisions (see save()). */
-const DECISION_FIELDS = ['status', 'verdict', 'trace', 'usage', 'precedent', 'case', 'email', 'feedback', 'decided_by', 'note', 'error', 'triaged_at', 'client', 'updated_at'] as const;
+const DECISION_FIELDS = ['status', 'verdict', 'trace', 'usage', 'precedent', 'case', 'email', 'feedback', 'decided_by', 'note', 'error', 'triaged_at', 'client', 'investigation', 'response', 'response_pending', 'updated_at'] as const;
+const pendingOf = (r?: ResponseAction[]) => (r ?? []).filter((a) => a.status === 'proposed').length;
 const CASE_PRIORITY: Record<string, string> = { critical: 'P1', high: 'P2', medium: 'P3', low: 'P4', informational: 'P4' };
 
 const httpError = (status: number, message: string) => Object.assign(new Error(message), { statusCode: status });
@@ -71,6 +73,9 @@ export function entityOf(a: any): Incident['entity'] {
 export class Engine {
   readonly store: Store;
   readonly cm: CaseManagement;
+  readonly responder: Responder;
+  /** Per-incident write chains for response decisions running in the background. */
+  private readonly incidentLocks = new Map<string, Promise<unknown>>();
   private settings: AnalystSettings = { ...DEFAULT_SETTINGS };
   private clients: Client[] = [];
   private checkpoint?: string;
@@ -81,6 +86,8 @@ export class Engine {
   private polling = false;
   private started = false;
   private readonly running = new Set<string>();
+  /** Incidents with a response action executing in this process. */
+  private readonly executing = new Set<string>();
   private readonly seen = new Map<string, number>(); // alert _id -> ms
   /** key -> open incident id, so a burst of alerts finds its incident without a search per alert. */
   private readonly openByKey = new Map<string, { id: string; last: number }>();
@@ -90,6 +97,14 @@ export class Engine {
   constructor(readonly client: OpenSearchClient, readonly manager: ManagerApi, readonly logger: Logger, readonly opts: EngineOptions) {
     this.store = new Store(client, logger);
     this.cm = new CaseManagement(client, opts.caseServicePath, logger);
+    this.responder = new Responder(opts.workflows ?? (() => undefined), logger);
+  }
+
+  private async locked<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.incidentLocks.get(id) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(fn);
+    this.incidentLocks.set(id, next);
+    try { return await next; } finally { if (this.incidentLocks.get(id) === next) this.incidentLocks.delete(id); }
   }
 
   // ------------------------------------------------------------ lifecycle
@@ -103,6 +118,8 @@ export class Engine {
     // investigations interrupted by a restart go back in the queue
     const stuck = await this.store.search<Incident>(INDEX.incidents, { query: { term: { status: 'triaging' } } }, 1000);
     for (const i of stuck) await this.store.put(INDEX.incidents, { ...i, status: 'queued', updated_at: new Date().toISOString() });
+    const stuckDeep = await this.store.search<Incident>(INDEX.incidents, { query: { term: { 'investigation.status': 'running' } } }, 1000);
+    for (const i of stuckDeep) await this.save({ ...i, investigation: { ...i.investigation!, status: 'failed', error: 'Interrupted by a dashboard restart — run it again', finished_at: new Date().toISOString() } });
     this.started = true;
     if (this.opts.scheduler) {
       this.schedulePoll(5000);
@@ -168,12 +185,19 @@ export class Engine {
     next.concurrency = n(next.concurrency, 2, 1, 8);
     next.max_tool_calls = n(next.max_tool_calls, 12, 2, 40);
     next.poll_seconds = n(next.poll_seconds, 30, 10, 600);
+    next.investigate_max_tool_calls = n(next.investigate_max_tool_calls, 20, 4, 60);
+    if (!SEVERITIES.includes(next.investigate_min_severity)) next.investigate_min_severity = 'medium';
+    if (!['off', 'propose', 'auto_low_risk'].includes(next.response_mode)) next.response_mode = 'propose';
+    if (next.response_containment !== 'live') next.response_containment = 'simulate';
     if (next.enabled && !next.anthropic_api_key) throw httpError(400, 'Set an Anthropic API key before enabling the analyst');
     const was = this.settings;
     // switching on: start from now, don't triage the backlog that piled up while off
     if (next.enabled && !was.enabled) this.checkpoint = new Date().toISOString();
     await this.store.put(INDEX.settings, next);
     this.settings = next;
+    if (was.response_mode !== next.response_mode || was.response_containment !== next.response_containment) {
+      await this.audit('config', `AI analyst response set to ${next.response_mode} / ${next.response_containment} by ${user}`, { response_mode: next.response_mode, response_containment: next.response_containment }, true);
+    }
     if (was.enabled !== next.enabled || was.mode !== next.mode) {
       await this.audit('config', `AI analyst ${next.enabled ? `enabled (${next.mode})` : 'disabled'} by ${user}`, { mode: next.mode, enabled: next.enabled }, true);
     }
@@ -389,19 +413,22 @@ export class Engine {
 
   private async spentToday(): Promise<number> {
     const day = new Date().toISOString().slice(0, 10);
-    const a = await this.store.agg(INDEX.incidents, { query: { range: { triaged_at: { gte: `${day}T00:00:00Z` } } }, aggs: { c: { sum: { field: 'usage.cost' } } } });
-    return a?.c?.value ?? 0;
+    const a = await this.store.agg(INDEX.incidents, {
+      query: { bool: { should: [{ range: { triaged_at: { gte: `${day}T00:00:00Z` } } }, { range: { 'investigation.started_at': { gte: `${day}T00:00:00Z` } } }], minimum_should_match: 1 } },
+      aggs: { c: { sum: { field: 'usage.cost' } }, d: { sum: { field: 'investigation.usage.cost' } } },
+    });
+    return (a?.c?.value ?? 0) + (a?.d?.value ?? 0);
   }
 
   private async triagedLastHour(): Promise<number> {
     return this.store.count(INDEX.incidents, { bool: { filter: [{ range: { triaged_at: { gte: 'now-1h' } } }, { exists: { field: 'usage.model' } }] } });
   }
 
-  /** undefined = may investigate; otherwise why not. */
-  private async overBudget(): Promise<string | undefined> {
+  /** undefined = may investigate; otherwise why not. `self` = slots the caller already holds. */
+  private async overBudget(self = 0): Promise<string | undefined> {
     const s = this.settings;
     const hour = await this.triagedLastHour();
-    if (hour + this.running.size >= s.max_triage_per_hour) return `hourly limit of ${s.max_triage_per_hour} investigations reached`;
+    if (hour + this.running.size - self >= s.max_triage_per_hour) return `hourly limit of ${s.max_triage_per_hour} investigations reached`;
     if (s.daily_budget_usd > 0) {
       const spent = await this.spentToday();
       if (spent >= s.daily_budget_usd) return `daily budget of $${s.daily_budget_usd} used ($${spent.toFixed(2)})`;
@@ -486,9 +513,24 @@ export class Engine {
     return inc;
   }
 
-  async getIncident(id: string): Promise<Incident> {
+  /** Plain read (no refresh) — safe inside locked(). */
+  private async rawIncident(id: string): Promise<Incident> {
     const inc = await this.store.get<Incident>(INDEX.incidents, id);
     if (!inc) throw httpError(404, `Incident ${id} not found`);
+    return inc;
+  }
+
+  async getIncident(id: string): Promise<Incident> {
+    const inc = await this.rawIncident(id);
+    // actions left "running" by a restart: pick up the Workflows run's result
+    if (inc.response?.some((a) => a.status === 'running') && !this.executing.has(id)) {
+      const r = await this.responder.refresh(inc.response).catch(() => undefined);
+      if (r?.changed) return this.locked(id, async () => {
+        const cur = (await this.store.get<Incident>(INDEX.incidents, id)) ?? inc;
+        const merged = (cur.response ?? []).map((a) => r.actions.find((x) => x.id === a.id && a.status === 'running') ?? a);
+        return this.save({ ...cur, response: merged, response_pending: pendingOf(merged) });
+      });
+    }
     return inc;
   }
 
@@ -518,7 +560,13 @@ export class Engine {
       // alerts may have joined while the model was working
       const fresh = (await this.store.get<Incident>(INDEX.incidents, id)) ?? inc;
       inc = { ...fresh, client: client?.name ?? fresh.client, verdict: r.verdict, trace: r.trace, usage: r.usage, triaged_at: new Date().toISOString(), decided_by: actor === ACTOR ? ACTOR : `${ACTOR} (run by ${actor})` };
-      return await this.act(inc, client);
+      const out = await this.act(inc, client);
+      if (this.shouldInvestigate(out)) {
+        const why = await this.overBudget(1);
+        if (why) return this.save({ ...out, note: [out.note, `Deep investigation not started: ${why}`].filter(Boolean).join(' · ') });
+        return this.deepInvestigate(out.id, ACTOR);
+      }
+      return out;
     } catch (e: any) {
       const fresh = (await this.store.get<Incident>(INDEX.incidents, id)) ?? inc;
       const refusal = e instanceof RefusalError;
@@ -648,6 +696,136 @@ export class Engine {
     return out;
   }
 
+  // ------------------------------------------------------------ stage 2: investigation + response
+
+  private shouldInvestigate(inc: Incident): boolean {
+    const s = this.settings;
+    if (!s.investigate_enabled || inc.status !== 'escalated' || !inc.verdict || inc.case?.reused) return false;
+    return severityRank(inc.verdict.severity) >= severityRank(s.investigate_min_severity);
+  }
+
+  /** Run the deep investigation now (from triage, or a person's "Investigate in depth"). */
+  async investigateNow(id: string, user: string): Promise<Incident> {
+    const inc = await this.getIncident(id);
+    if (inc.status === 'triaging' || this.running.has(id)) throw httpError(409, 'The AI is still triaging this incident');
+    if (inc.investigation?.status === 'running') throw httpError(409, 'Already being investigated');
+    if (!inc.verdict) throw httpError(409, 'Triage it first');
+    this.running.add(id);
+    try { return await this.deepInvestigate(id, user); } finally { this.running.delete(id); }
+  }
+
+  private async deepInvestigate(id: string, actor: string): Promise<Incident> {
+    const s = await this.effectiveSettings();
+    let inc = await this.getIncident(id);
+    const started = new Date().toISOString();
+    inc = await this.save({ ...inc, investigation: { status: 'running', started_at: started, started_by: actor } });
+    const client = inc.client ? this.clients.find((c) => c.name === inc.client) : await this.clientOf(inc.agent);
+    const env: ToolEnv = {
+      client: this.client, settings: s, alertsPattern: this.alertsPattern(), incident: inc,
+      agents: () => this.agents(), clientOf: (a) => this.clientOf(a),
+    };
+    const model = s.investigate_model || s.model;
+    try {
+      const r = await investigateDeep({
+        apiKey: s.anthropic_api_key, model, effort: s.effort, maxToolCalls: s.investigate_max_tool_calls, incident: inc, client,
+        socContext: s.soc_context, recentAlerts: await this.recentAlerts(inc), env,
+      });
+      const evidence = [JSON.stringify(inc.sample ?? {}), JSON.stringify(inc.verdict ?? {}), inc.agent.name, inc.entity?.value ?? '', ...r.trace.map((t) => t.output)].join('\n').toLowerCase();
+      const agents = await this.agents().catch(() => [] as ManagerAgent[]);
+      const actions = this.settings.response_mode === 'off' ? [] : await validatePlan(r.plan, { incident: inc, client, evidence, agents, clientOf: (a) => this.clientOf(a) });
+      const fresh = (await this.store.get<Incident>(INDEX.incidents, id)) ?? inc;
+      const done: Incident = {
+        ...fresh,
+        investigation: { ...r.report, status: 'done', started_at: started, finished_at: new Date().toISOString(), started_by: actor, trace: r.trace, usage: r.usage },
+        response: [...(fresh.response ?? []).filter((a) => a.status !== 'proposed'), ...actions],
+      };
+      done.response_pending = pendingOf(done.response);
+      inc = await this.save(done);
+      if (inc.case?.id) await this.cm.comment(inc.case.id, this.investigationReport(inc), ACTOR).catch((e) => this.logger.warn(`socblitzAnalyst: investigation comment: ${e?.message ?? e}`));
+      await this.audit('investigated', `AI analyst investigated (${inc.investigation!.attack_status}): ${inc.verdict?.title ?? inc.rule_description} — ${actions.filter((a) => a.status === 'proposed').length} action(s) proposed`, this.auditFields(inc, { attack_status: inc.investigation!.attack_status, proposed: inc.response_pending, blocked: actions.filter((a) => a.status === 'blocked').length }));
+      if (inc.response_pending) await this.audit('response_proposed', `AI analyst proposes ${actions.filter((a) => a.status === 'proposed').map((a) => this.describe(a)).join('; ')} — approval needed`, this.auditFields(inc));
+      // low-risk actions on their own, only in active mode
+      if (this.settings.response_mode === 'auto_low_risk' && this.settings.mode === 'active') {
+        for (const a of actions.filter((x) => autoEligible(x, inc))) {
+          inc = await this.decideResponse(id, a.id, 'approved', 'auto: low-risk action (response mode auto_low_risk)', ACTOR, true);
+        }
+      }
+      return inc;
+    } catch (e: any) {
+      const fresh = (await this.store.get<Incident>(INDEX.incidents, id)) ?? inc;
+      const msg = e?.status ? `Anthropic API ${e.status}: ${e.message}` : e?.message ?? String(e);
+      const out = await this.save({ ...fresh, investigation: { status: 'failed', started_at: started, finished_at: new Date().toISOString(), started_by: actor, error: msg, trace: e?.trace, usage: e?.usage } });
+      await this.audit('error', `AI analyst deep investigation failed for ${inc.rule_description} on ${inc.agent.name}: ${msg}`, this.auditFields(out));
+      return out;
+    }
+  }
+
+  private describe(a: ResponseAction): string {
+    const what = a.type === 'block_ip' ? `block ${a.ip} on ${a.agent?.name}` : a.type === 'disable_account' ? `disable ${a.user} on ${a.agent?.name}` : `${RESPONSE_LABEL[a.type].toLowerCase()} ${a.agent?.name}`;
+    const dur = a.duration_s ? ` for ${a.duration_s >= 3600 ? `${Math.round(a.duration_s / 3600)} h` : `${Math.round(a.duration_s / 60)} min`}` : '';
+    return `${what}${(a.type === 'block_ip' || a.type === 'disable_account') ? dur || ' permanently' : ''}`;
+  }
+
+  /**
+   * A person (or auto mode) approves / rejects one proposed action. Approval
+   * returns at once with the action `running`; the Workflows run finishes in
+   * the background and its result is saved on the incident and the case.
+   */
+  async decideResponse(id: string, actionId: string, decision: 'approved' | 'rejected', comment: string, user: string, auto = false): Promise<Incident> {
+    const s = this.settings;
+    const { inc, action } = await this.locked(id, async () => {
+      const cur = await this.rawIncident(id);
+      const a = (cur.response ?? []).find((x) => x.id === actionId);
+      if (!a) throw httpError(404, `Action ${actionId} not found`);
+      if (a.status !== 'proposed') throw httpError(409, `This action is already ${a.status}`);
+      if (decision === 'approved' && !this.responder.available().ok) throw httpError(503, this.responder.available().error!);
+      const next: ResponseAction = { ...a, status: decision === 'approved' ? 'running' : 'rejected', decided_by: user, decided_at: new Date().toISOString(), comment: comment || undefined, auto: auto || undefined };
+      const response = cur.response!.map((x) => (x.id === actionId ? next : x));
+      return { inc: await this.save({ ...cur, response, response_pending: pendingOf(response) }), action: next };
+    });
+    const what = this.describe(action);
+    if (decision === 'rejected') {
+      await this.audit('response_rejected', `${user} rejected AI analyst action: ${what}${comment ? ` — ${comment}` : ''}`, this.auditFields(inc, { action: action.type, by: user }), true);
+      if (inc.case?.id) await this.cm.comment(inc.case.id, `**${user}** rejected the proposed action: ${what}${comment ? ` — ${comment}` : ''}`, user).catch(() => undefined);
+      return inc;
+    }
+    await this.audit('response_approved', `${auto ? 'Auto-approved' : `${user} approved`} AI analyst action: ${what} (${s.response_containment})`, this.auditFields(inc, { action: action.type, by: user, auto }), true);
+    this.executing.add(id);
+    const finish = this.responder.execute(action, inc, s, auto ? ACTOR : user)
+      .catch((e: any) => ({ ...action, status: 'failed' as const, detail: e?.message ?? String(e) }))
+      .then((res) => this.locked(id, async () => {
+        const cur = await this.rawIncident(id);
+        const response = (cur.response ?? []).map((x) => (x.id === actionId ? res : x));
+        const out = await this.save({ ...cur, response, response_pending: pendingOf(response) });
+        const ok = res.status === 'done' || res.status === 'simulated';
+        if (out.case?.id) {
+          await this.cm.comment(out.case.id, `**AI analyst response** (${auto ? 'auto, low risk' : `approved by ${user}`}): ${what} → **${res.status}**${res.detail ? ` — ${res.detail}` : ''}${res.run_id ? ` (Workflows run ${res.run_id})` : ''}`, ACTOR).catch(() => undefined);
+        }
+        await this.audit(ok ? 'response_executed' : 'response_failed', `AI analyst action ${res.status}: ${what}${res.detail ? ` — ${res.detail}` : ''}`, this.auditFields(out, { action: action.type, result: res.status, containment: s.response_containment }), true);
+        return out;
+      }))
+      .finally(() => this.executing.delete(id));
+    finish.catch((e) => this.logger.warn(`socblitzAnalyst: response ${actionId}: ${e?.message ?? e}`));
+    // auto mode runs actions one after another so the second sees the first's result
+    return auto ? finish : inc;
+  }
+
+  private investigationReport(inc: Incident): string {
+    const d = inc.investigation!;
+    const sig = (x: string) => (x === 'context' || x === 'other' ? '' : ` _(${x.replace('_', ' ')})_`);
+    const lines = [
+      `## AI analyst investigation — attack ${d.attack_status} (${Math.round((d.confidence ?? 0) * 100)}% confidence)`,
+      '', `**What happened.** ${d.narrative}`, '', `**Root cause.** ${d.root_cause}`, '', `**Impact.** ${d.impact}`,
+      ...(d.timeline?.length ? ['', '**Timeline**', ...d.timeline.map((t) => `- \`${t.ts}\` ${t.host}: ${t.event}${sig(t.significance)}`)] : []),
+      ...(d.scope ? ['', `**Scope.** Hosts: ${d.scope.hosts.join(', ') || '—'} · Users: ${d.scope.users.join(', ') || '—'} · IPs: ${d.scope.ips.join(', ') || '—'}`] : []),
+      ...(d.mitre?.length ? [`**MITRE ATT&CK:** ${d.mitre.join(', ')}`] : []),
+      ...(d.open_questions?.length ? ['', '**Still to check**', ...d.open_questions.map((q) => `- ${q}`)] : []),
+      ...((inc.response ?? []).length ? ['', '**Proposed containment** (approve in AI Analyst › incident)', ...(inc.response ?? []).map((a) => `- ${this.describe(a)} — risk ${a.risk}, **${a.status}**${a.detail ? ` (${a.detail})` : ''}: ${a.reason}`)] : []),
+      ...(d.usage ? ['', `_Model ${d.usage.served_by ?? d.usage.model}, ${d.trace?.length ?? 0} tool calls, ${(d.usage.ms / 1000).toFixed(0)} s, $${d.usage.cost.toFixed(3)}._`] : []),
+    ];
+    return lines.join('\n');
+  }
+
   // ------------------------------------------------------------ human actions
 
   /** A person labels the incident; disagreeing with a close escalates it, disagreeing with an escalation closes it. */
@@ -657,6 +835,10 @@ export class Engine {
     inc.feedback = { label, by: user, at: new Date().toISOString(), comment: comment || undefined };
     const agreed = inc.verdict?.classification === label;
     await this.audit('feedback', `${user} labelled AI analyst incident ${agreed ? 'correct' : `as ${label} (AI said ${inc.verdict?.classification ?? 'nothing'})`}: ${inc.verdict?.title ?? inc.rule_description}`, this.auditFields(inc, { label, by: user, agreed }), true);
+    if (OK.includes(label) && pendingOf(inc.response)) {
+      inc.response = inc.response!.map((a) => (a.status === 'proposed' ? { ...a, status: 'rejected', decided_by: user, decided_at: inc.feedback!.at, detail: `incident labelled ${label}` } : a));
+      inc.response_pending = 0;
+    }
     if (OK.includes(label) && inc.status !== 'closed') {
       if (inc.case?.id) await this.cm.comment(inc.case.id, `**${user}** marked the AI analyst incident ${inc.id} as ${label}${comment ? `: ${comment}` : ''}. The case was left open for you to resolve.`, user).catch(() => undefined);
       return this.save({ ...inc, status: 'closed', decided_by: user });
@@ -732,14 +914,15 @@ export class Engine {
 
   // ------------------------------------------------------------ queries for the UI
 
-  async listIncidents(q: { status?: string; classification?: string; client?: string; search?: string; size: number; from: number }) {
+  async listIncidents(q: { status?: string; classification?: string; client?: string; search?: string; pending?: boolean; size: number; from: number }) {
     const filter: any[] = [];
+    if (q.pending) filter.push({ range: { response_pending: { gt: 0 } } });
     if (q.status) filter.push({ terms: { status: q.status.split(',') } });
     if (q.classification) filter.push({ terms: { 'verdict.classification': q.classification.split(',') } });
     if (q.client) filter.push({ term: { client: q.client } });
     if (q.search) filter.push({ simple_query_string: { query: q.search, fields: ['rule_description', 'verdict.title', 'agent.name', 'entity.value', 'rule_id', 'client', 'case.case_number'], default_operator: 'and' } });
     return this.store.page<Incident>(INDEX.incidents, {
-      query: { bool: { filter } }, sort: [{ last_seen: 'desc' }], _source: { excludes: ['sample', 'trace', 'alerts'] },
+      query: { bool: { filter } }, sort: [{ last_seen: 'desc' }], _source: { excludes: ['sample', 'trace', 'alerts', 'investigation.trace'] },
     }, q.size, q.from);
   }
 
@@ -751,7 +934,7 @@ export class Engine {
       started: this.started, scheduler: this.opts.scheduler, enabled: this.settings.enabled, mode: this.settings.mode,
       configured: !!this.settings.anthropic_api_key, checkpoint: this.checkpoint, last_poll_at: this.lastPollAt,
       last_poll_error: this.lastPollError ?? this.budgetNote, alerts_pattern: this.alertsPattern(), queue, running: this.running.size,
-      triaged_last_hour: hour, spend_today: spend, manager: this.manager.available(), cases: this.cm.status(), smtp,
+      triaged_last_hour: hour, spend_today: spend, manager: this.manager.available(), cases: this.cm.status(), smtp, workflows: this.responder.available(),
     };
   }
 
@@ -766,9 +949,11 @@ export class Engine {
           aggs: {
             alerts: { sum: { field: 'alert_count' } }, closed: { filter: { term: { status: 'closed' } } }, escalated: { filter: { term: { status: 'escalated' } } },
             emails: { filter: { term: { 'email.ok': true } } }, precedent: { filter: { exists: { field: 'precedent.incident_id' } } }, cost: { sum: { field: 'usage.cost' } },
+            icost: { sum: { field: 'investigation.usage.cost' } }, investigated: { filter: { term: { 'investigation.status': 'done' } } },
           },
         },
         cost: { sum: { field: 'usage.cost' } },
+        icost: { sum: { field: 'investigation.usage.cost' } },
         handled: { filter: { terms: { status: ['closed', 'escalated'] } } },
         feedback: { filter: { exists: { field: 'feedback.label' } }, aggs: { agreed: { filter: { script: { script: { source: "doc['feedback.label'].size() > 0 && doc['verdict.classification'].size() > 0 && doc['feedback.label'].value == doc['verdict.classification'].value", lang: 'painless' } } } } } },
         per_day: {
@@ -781,11 +966,15 @@ export class Engine {
         },
       },
     });
-    const [review, queued] = await Promise.all([
+    const [review, queued, pending, executed] = await Promise.all([
       this.store.count(INDEX.incidents, { term: { status: 'review' } }),
       this.store.count(INDEX.incidents, { terms: { status: ['queued', 'triaging'] } }),
+      this.store.agg(INDEX.incidents, { query: { range: { response_pending: { gt: 0 } } }, aggs: { n: { sum: { field: 'response_pending' } } } }),
+      this.store.search<Incident>(INDEX.incidents, { query: { bool: { filter: [{ exists: { field: 'investigation.status' } }, { range: { updated_at: { gte: 'now-24h' } } }] } }, _source: ['response'] }, 1000),
     ]);
-    const recent = await this.store.search<Incident>(INDEX.incidents, { query: { exists: { field: 'triaged_at' } }, sort: [{ triaged_at: 'desc' }], _source: { excludes: ['sample', 'trace', 'alerts'] } }, 12);
+    const dayAgo = new Date(Date.now() - 86400e3).toISOString();
+    const executed24 = executed.reduce((n, i) => n + (i.response ?? []).filter((a) => (a.status === 'done' || a.status === 'simulated') && (a.executed_at ?? '') >= dayAgo).length, 0);
+    const recent = await this.store.search<Incident>(INDEX.incidents, { query: { exists: { field: 'triaged_at' } }, sort: [{ triaged_at: 'desc' }], _source: { excludes: ['sample', 'trace', 'alerts', 'investigation.trace'] } }, 12);
     const fb = aggs.feedback;
     return {
       incidents_24h: aggs.d1?.doc_count ?? 0,
@@ -795,8 +984,11 @@ export class Engine {
       review, queued,
       emails_24h: aggs.d1?.emails?.doc_count ?? 0,
       precedent_24h: aggs.d1?.precedent?.doc_count ?? 0,
-      cost_24h: aggs.d1?.cost?.value ?? 0,
-      cost_7d: aggs.cost?.value ?? 0,
+      cost_24h: (aggs.d1?.cost?.value ?? 0) + (aggs.d1?.icost?.value ?? 0),
+      cost_7d: (aggs.cost?.value ?? 0) + (aggs.icost?.value ?? 0),
+      investigations_24h: aggs.d1?.investigated?.doc_count ?? 0,
+      response_pending: pending?.n?.value ?? 0,
+      response_executed_24h: executed24,
       minutes_saved_7d: (aggs.handled?.doc_count ?? 0) * MANUAL_MINUTES_PER_INCIDENT,
       agreement: fb?.doc_count ? { reviewed: fb.doc_count, agreed: fb.agreed?.doc_count ?? 0 } : undefined,
       per_day: (aggs.per_day?.buckets ?? []).map((b: any) => ({ day: b.key_as_string?.slice(0, 10) ?? '', closed: b.closed?.doc_count ?? 0, escalated: b.escalated?.doc_count ?? 0, review: b.review?.doc_count ?? 0 })),

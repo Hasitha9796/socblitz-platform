@@ -27,7 +27,11 @@ const settingsInput = (b: any): Partial<AnalystSettings> => {
   const num = (k: keyof AnalystSettings) => { if (b[k] !== undefined) (out as any)[k] = Number(b[k]); };
   const bool = (k: keyof AnalystSettings) => { if (b[k] !== undefined) (out as any)[k] = !!b[k]; };
   const list = (k: keyof AnalystSettings) => { if (b[k] !== undefined) (out as any)[k] = lines(b[k]).slice(0, 200); };
-  bool('enabled'); bool('email_enabled'); bool('forward_events');
+  bool('enabled'); bool('email_enabled'); bool('forward_events'); bool('investigate_enabled');
+  if (b.response_mode !== undefined) out.response_mode = ['off', 'propose', 'auto_low_risk'].includes(b.response_mode) ? b.response_mode : 'propose';
+  if (b.response_containment !== undefined) out.response_containment = b.response_containment === 'live' ? 'live' : 'simulate';
+  if (b.investigate_min_severity !== undefined) out.investigate_min_severity = SEVERITIES.includes(b.investigate_min_severity) ? b.investigate_min_severity : 'medium';
+  str('investigate_model', 100); num('investigate_max_tool_calls');
   if (b.mode !== undefined) out.mode = b.mode === 'shadow' ? 'shadow' : 'active';
   if (b.effort !== undefined) out.effort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(b.effort) ? b.effort : 'medium';
   str('anthropic_api_key', 300); str('model', 100); str('email_signature', 1000); str('case_assignee', 200); str('soc_context', 8000);
@@ -72,7 +76,7 @@ export function defineRoutes({ router, logger, engine, writeRoles }: Deps) {
     validate: {
       query: schema.object({
         status: schema.maybe(schema.string({ maxLength: 200 })), classification: schema.maybe(schema.string({ maxLength: 200 })),
-        client: schema.maybe(schema.string({ maxLength: 200 })), search: schema.maybe(schema.string({ maxLength: 500 })),
+        client: schema.maybe(schema.string({ maxLength: 200 })), search: schema.maybe(schema.string({ maxLength: 500 })), pending: schema.maybe(schema.boolean()),
         size: schema.number({ defaultValue: 25, min: 1, max: 200 }), from: schema.number({ defaultValue: 0, min: 0, max: 10000 }),
       }),
     },
@@ -96,6 +100,22 @@ export function defineRoutes({ router, logger, engine, writeRoles }: Deps) {
   });
   router.post({ path: `${P}/incidents/{id}/retriage`, validate: { params: idParam } }, async (context, request, response) => {
     try { return response.ok({ body: await engine().retriage(request.params.id, await userOf(context, request)) }); } catch (e) { return fail(response, e); }
+  });
+  router.post({ path: `${P}/incidents/{id}/investigate`, validate: { params: idParam } }, async (context, request, response) => {
+    try { return response.ok({ body: await engine().investigateNow(request.params.id, await userOf(context, request)) }); } catch (e) { return fail(response, e); }
+  });
+  router.post({
+    path: `${P}/incidents/{id}/response/{action}`,
+    validate: {
+      params: schema.object({ id: schema.string({ minLength: 1, maxLength: 64 }), action: schema.string({ minLength: 1, maxLength: 64 }) }),
+      body: schema.object({ decision: schema.oneOf([schema.literal('approved'), schema.literal('rejected')]), comment: schema.string({ defaultValue: '', maxLength: 2000 }) }),
+    },
+  }, async (context, request, response) => {
+    try {
+      const b: any = request.body;
+      const p: any = request.params;
+      return response.ok({ body: await engine().decideResponse(p.id, p.action, b.decision, b.comment, await userOf(context, request)) });
+    } catch (e) { return fail(response, e); }
   });
   router.post({ path: `${P}/incidents/{id}/email`, validate: { params: idParam } }, async (_c, request, response) => {
     try { return response.ok({ body: await engine().resendEmail(request.params.id) }); } catch (e) { return fail(response, e); }

@@ -66,18 +66,84 @@ output.
 | pending security update | 4 each, max 40 |
 | other pending update | 1 each, max 10 |
 | critical / high / medium CVE past its SLA | 10 / 5 / 2 each, max 30 / 20 / 10 |
+| open CISA KEV CVE | 5 each, max 20 |
 | reboot pending | 10 (15 once past the grace period) |
 | never scanned / scan older than 2× the interval | 20 / 10 |
 
 Bands: compliant ≥ 90, at risk ≥ 60, else non-compliant (thresholds and SLA
 days per severity in Settings).
 
-**Wazuh alerts** (`tuning/socblitz-patch-tuning.xml`, ids 100800–100819) from
+**Wazuh alerts** (`tuning/socblitz-patch-tuning.xml`, ids 100800–100816) from
 `{"socblitz_patch": {...}}` events sent through the API: patch run failed (7) /
 succeeded (3), new security updates for a host (5), reboot pending longer
 than the grace period (6, daily), SLA breach critical (9) / high (7, daily
 per host), host became non-compliant (7) / at risk (4) / compliant (3),
-reboot issued (5). `tuning/test/run-patch-tests.sh` checks all ten.
+reboot issued (5), CISA KEV CVE on the fleet (10, 12 with ransomware use),
+exception recorded (3) / expired (5), rollout ring passed (3) / halted (8).
+`tuning/test/run-patch-tests.sh` checks all sixteen.
+
+## Risk-based prioritisation, accuracy and lifecycle (1.1)
+
+What commercial VM / patch tools (Qualys VMDR TruRisk, Tenable VPR, Rapid7
+Active Risk, ManageEngine / Action1 / Automox / Ivanti rollouts) do on top of
+a CVE list, built on the same data:
+
+**Running-kernel attribution** (Settings › *Count only the running kernel*,
+on by default). The detector reports every installed kernel package; only the
+running one is exploitable. Per host the engine reads `uname -r` (scan, else
+the manager's `os.uname`), finds the kernel packages that are installed but not
+running (`linux-image-<abi>-*`, `kernel`/`kernel-core` by version) and leaves
+their findings out of every count (shown apart, never hidden). When a newer
+kernel is installed but not booted, the running kernel's CVEs that the newer
+one lacks are marked **fixed by reboot**. If no installed kernel matches the
+running one (custom kernel, odd naming) nothing is left out for that host.
+
+**Vendor-fix reconciliation.** A finding whose condition says
+`Package less than X` has a published fix. If the host's repositories don't
+offer it the host page says so: *missing security pocket / pinned mirror* or,
+when X is an `esm` version, *Ubuntu Pro (ESM) only*.
+
+**Sticky first detection.** The detector rewrites `detected_at` when it
+re-scans; SLA clocks use the plugin's own first-seen per CVE × host
+(`host_detected` on the CVE doc), and past-SLA counts are CVEs per host.
+
+**Threat intel** (`server/services/intel.ts`, daily, persisted to
+`wazuh-socblitz-patch-intel`): CISA KEV catalog and FIRST EPSS (fleet CVEs only).
+KEV CVEs get the KEV SLA (default 14 days) and alert once (100811, 100812 if
+ransomware-linked). Without internet the last saved values are used.
+
+**Risk 0–100 per CVE** (`cveRisk` in `common/index.ts`, every point listed in
+`risk_factors`): CVSS × 5, + 30 KEV (+5 ransomware) or EPSS percentile
+(≥99 % +22, ≥95 % +16, ≥90 % +12, ≥80 % +8, ≥50 % +3), + (criticality − 3) × 5
+of the most critical affected asset, + 5 internet-facing.
+**P1** = KEV or ≥ 80 · **P2** ≥ 60 · **P3** ≥ 45 · **P4** below.
+**Host risk 0–1000**: worst CVE × 5 + 25/P1 (max 250) + 5/P2 (max 150) + P3/2
+(max 100), × criticality/3 (× 1.2 internet-facing). Criticality 1–5 comes from
+agent groups (Settings) or is set on the host page with owner and exposure.
+
+**Exceptions** (`wazuh-socblitz-patch-exceptions`, tab *Exceptions*): risk
+accepted / false positive / mitigated, per CVE for all hosts or one host, with
+a justification. Risk acceptances and mitigations must expire (max days in
+Settings); expiry alerts (100814). Excepted findings leave SLA, compliance and
+risk counts.
+
+**Staged rollouts** (job › *Staged rollout*): rings run in order; after a
+ring finishes the job soaks for N hours, then promotes if ≥ X % of its hosts
+succeeded, else halts (100816). With *approve tested only* later rings install
+just what earlier rings installed successfully (test-and-approve). A ring
+targeting *every host* means everyone not covered yet. Promote now / abort from
+the Jobs tab.
+
+**Risk-based selection** (job › *What to install* › *Risk-based*): every
+update that fixes a P1 (or P1–P2, …) or only-KEV CVE — e.g. an
+"auto-remediate KEV every 6 h" job.
+
+**Reports** tab: MTTR by severity and for KEV, % fixed within SLA, open
+findings by age, daily posture (priority split, fleet risk, mean compliance)
+from `wazuh-socblitz-patch-history`, feed status, and the CVE register as CSV
+(`GET /api/socblitz_patch/export/cves.csv`). A remediation is a CVE × host that
+disappeared (`wazuh-socblitz-patch-remediations`); disappearances caused by
+toggling the kernel filter or an empty detector index are not counted.
 
 ## Pages
 

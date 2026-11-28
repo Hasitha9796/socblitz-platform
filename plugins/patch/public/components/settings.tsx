@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { EuiButton, EuiFieldNumber, EuiFieldText, EuiFlexGroup, EuiFlexItem, EuiForm, EuiFormRow, EuiPanel, EuiSpacer, EuiSwitch, EuiText, EuiTitle, EuiComboBox, EuiCallOut } from '@elastic/eui';
+import { EuiButton, EuiButtonIcon, EuiFieldNumber, EuiFieldText, EuiFlexGroup, EuiFlexItem, EuiForm, EuiFormRow, EuiPanel, EuiSpacer, EuiSwitch, EuiText, EuiTitle, EuiComboBox, EuiCallOut } from '@elastic/eui';
 import { PatchSettings, SEVERITIES } from '../../common';
 import type { AppDeps } from './app';
 import { ErrorCallout, Loading, RebootSelect, useAsync, fmtTs } from './common';
@@ -11,6 +11,7 @@ const Section = ({ title, children }: { title: string; children: React.ReactNode
 export const SettingsPage = ({ api, core }: AppDeps) => {
   const { data, error } = useAsync(() => api.settings(), []);
   const { data: status } = useAsync(() => api.status(), []);
+  const { data: fleet } = useAsync(() => api.agents(), []);
   const [v, setV] = useState<PatchSettings | undefined>();
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (data) setV(data); }, [data]);
@@ -36,6 +37,33 @@ export const SettingsPage = ({ api, core }: AppDeps) => {
             <EuiFormRow label="Install timeout (seconds)"><EuiFieldNumber min={60} {...num('apply_timeout_seconds')} disabled={ro} /></EuiFormRow>
           </Section>
           <EuiSpacer size="m" />
+          <Section title="Accuracy & prioritisation">
+            <EuiFormRow helpText="The detector reports every installed kernel package. Only the running one is exploitable; old kernels kept for rollback and a newer one waiting for a reboot are shown apart and not counted. A newer installed kernel that lacks a CVE marks it 'fixed by reboot'.">
+              <EuiSwitch label="Count only the running kernel" checked={v.ignore_inactive_kernels} onChange={(e) => set({ ignore_inactive_kernels: e.target.checked })} disabled={ro} />
+            </EuiFormRow>
+            <EuiFormRow helpText="Downloads the CISA Known Exploited Vulnerabilities catalog and FIRST EPSS scores once a day (cisa.gov, empiricalsecurity.com) and ranks CVEs by real-world exploitation, not CVSS alone.">
+              <EuiSwitch label="Threat intelligence (CISA KEV + EPSS)" checked={v.intel_enabled} onChange={(e) => set({ intel_enabled: e.target.checked })} disabled={ro} />
+            </EuiFormRow>
+            <EuiFlexGroup gutterSize="s">
+              <EuiFlexItem><EuiFormRow label="KEV patch SLA (days)" helpText="KEV CVEs are due after min(severity SLA, this). CISA gives federal agencies 14–21 days."><EuiFieldNumber min={0} {...num('kev_sla_days')} disabled={ro} /></EuiFormRow></EuiFlexItem>
+              <EuiFlexItem><EuiFormRow label="Longest risk acceptance (days)" helpText="0 = unlimited. False positives may be permanent."><EuiFieldNumber min={0} {...num('exception_max_days')} disabled={ro} /></EuiFormRow></EuiFlexItem>
+            </EuiFlexGroup>
+            <EuiFormRow label="Asset criticality by agent group (1 minimal … 5 crown jewel; default 3)" fullWidth helpText="A host takes the highest value of its groups unless set on the host page. Criticality moves CVE risk by ±10 and scales host risk.">
+              <div>
+                {Object.entries(v.group_criticality ?? {}).map(([g, c]) => (
+                  <EuiFlexGroup key={g} gutterSize="s" alignItems="center" responsive={false}>
+                    <EuiFlexItem><EuiText size="s">{g}</EuiText></EuiFlexItem>
+                    <EuiFlexItem grow={false}><EuiFieldNumber compressed min={1} max={5} style={{ width: 70 }} value={c} disabled={ro} onChange={(e) => set({ group_criticality: { ...v.group_criticality, [g]: Math.max(1, Math.min(5, Number(e.target.value) || 3)) } })} /></EuiFlexItem>
+                    <EuiFlexItem grow={false}><EuiButtonIcon iconType="cross" aria-label="remove" disabled={ro} onClick={() => { const n = { ...v.group_criticality }; delete n[g]; set({ group_criticality: n }); }} /></EuiFlexItem>
+                  </EuiFlexGroup>
+                ))}
+                <EuiSpacer size="xs" />
+                <EuiComboBox compressed placeholder="Add a group…" singleSelection={{ asPlainText: true }} options={(fleet?.groups ?? []).filter((g) => !(g.name in (v.group_criticality ?? {}))).map((g) => ({ label: g.name }))} selectedOptions={[]}
+                  onChange={(sel) => { if (sel[0]) set({ group_criticality: { ...v.group_criticality, [sel[0].label]: 4 } }); }} isDisabled={ro} />
+              </div>
+            </EuiFormRow>
+          </Section>
+          <EuiSpacer size="m" />
           <Section title="Vulnerability sync">
             <EuiFormRow label="Detector index pattern" helpText="Where the manager's vulnerability detector writes (indexer)."><EuiFieldText value={v.vuln_pattern} onChange={(e) => set({ vuln_pattern: e.target.value })} disabled={ro} /></EuiFormRow>
             <EuiFormRow label="Sync interval (minutes)"><EuiFieldNumber min={5} {...num('sync_interval_minutes')} disabled={ro} /></EuiFormRow>
@@ -48,7 +76,7 @@ export const SettingsPage = ({ api, core }: AppDeps) => {
                 <EuiFlexItem key={s} grow={false}><EuiFormRow label={s}><EuiFieldNumber min={0} style={{ width: 90 }} value={v.sla_days[s]} onChange={(e) => set({ sla_days: { ...v.sla_days, [s]: Number(e.target.value) } })} disabled={ro} /></EuiFormRow></EuiFlexItem>
               ))}
             </EuiFlexGroup>
-            <EuiText size="xs" color="subdued">A CVE older than its SLA counts as overdue on the host and the fleet, deducts from the compliance score and raises a daily alert.</EuiText>
+            <EuiText size="xs" color="subdued">A CVE older than its SLA counts as overdue on the host and the fleet, deducts from the compliance score and raises a daily alert. Excepted findings never count.</EuiText>
           </Section>
           <EuiSpacer size="m" />
           <Section title="Compliance">
@@ -57,7 +85,7 @@ export const SettingsPage = ({ api, core }: AppDeps) => {
               <EuiFlexItem><EuiFormRow label="At risk at score ≥"><EuiFieldNumber min={0} max={99} value={v.compliance.at_risk} onChange={(e) => set({ compliance: { ...v.compliance, at_risk: Number(e.target.value) } })} disabled={ro} /></EuiFormRow></EuiFlexItem>
               <EuiFlexItem><EuiFormRow label="Reboot grace (days)" helpText="alert after this"><EuiFieldNumber min={0} {...num('reboot_grace_days')} disabled={ro} /></EuiFormRow></EuiFlexItem>
             </EuiFlexGroup>
-            <EuiText size="xs" color="subdued">Deductions: 4 per pending security update (max 40), 1 per other update (max 10), 10 per critical / 5 per high / 2 per medium CVE past SLA (max 30/20/10), 10 for a pending reboot (15 past grace), 20 never scanned, 10 stale scan.</EuiText>
+            <EuiText size="xs" color="subdued">Deductions: 4 per pending security update (max 40), 1 per other update (max 10), 10 per critical / 5 per high / 2 per medium CVE past SLA (max 30/20/10), 5 per open CISA KEV CVE (max 20), 10 for a pending reboot (15 past grace), 20 never scanned, 10 stale scan.</EuiText>
           </Section>
           <EuiSpacer size="m" />
           <Section title="Patching defaults">

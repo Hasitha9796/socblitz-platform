@@ -23,7 +23,7 @@ export interface ManagerAgent {
   name: string;
   ip: string;
   status: string;
-  os?: { name?: string; platform?: string; version?: string };
+  os?: { name?: string; platform?: string; version?: string; uname?: string };
   group?: string[];
   version?: string;
 }
@@ -142,7 +142,7 @@ export class ManagerApi {
     const out: ManagerAgent[] = [];
     let offset = 0;
     for (;;) {
-      const r = await this.request('GET', `/agents?limit=500&offset=${offset}&select=id,name,ip,status,os.name,os.platform,os.version,group,version`);
+      const r = await this.request('GET', `/agents?limit=500&offset=${offset}&select=id,name,ip,status,os.name,os.platform,os.version,os.uname,group,version`);
       const items: ManagerAgent[] = r?.data?.affected_items ?? [];
       out.push(...items.filter((a) => a.id !== '000'));
       offset += items.length;

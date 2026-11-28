@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { useHistory } from 'react-router-dom';
 import { EuiBasicTable, EuiButton, EuiCallOut, EuiFlexGroup, EuiFlexItem, EuiPanel, EuiSpacer, EuiText, EuiTitle, EuiLink, EuiHealth, EuiButtonEmpty } from '@elastic/eui';
 import { Chart, Settings, Axis, BarSeries, Position, ScaleType, niceTimeFormatter } from '@elastic/charts';
-import { COMPLIANCE_COLOR, COMPLIANCE_LABEL, CveSummary, Overview, PatchHost, SEVERITY_COLOR } from '../../common';
+import { COMPLIANCE_COLOR, COMPLIANCE_LABEL, CveSummary, Overview, PatchHost, SEVERITY_COLOR, PRIORITY_COLOR } from '../../common';
 import type { AppDeps } from './app';
-import { ErrorCallout, Loading, StatPanel, SevBadge, ScoreBar, OsIcon, ago, inFuture, useAsync, RunProgress } from './common';
+import { ErrorCallout, Loading, StatPanel, SevBadge, ScoreBar, OsIcon, ago, inFuture, useAsync, RunProgress, PriorityBadge, KevBadge, RiskValue, fmtEpss } from './common';
 import { RunFlyout, RunsTable } from './run_flyout';
 
 const Panel = ({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) => (
@@ -45,6 +45,22 @@ export const OverviewPage = ({ api, core }: AppDeps) => {
         {st.can_write && st.forensics && <EuiFlexItem grow={false}><EuiButton size="s" iconType="search" onClick={() => act('scan', () => api.scan(), 'Fleet scan started — hosts update as they answer')} isLoading={busy === 'scan' || st.scanning}>Scan fleet now</EuiButton></EuiFlexItem>}
       </EuiFlexGroup>
       <EuiSpacer size="m" />
+      {st.forensics && data.intel.enabled && data.intel.last_error && <><EuiCallOut size="s" color="warning" iconType="alert" title="Threat intel feeds could not be refreshed — using the last saved scores">{data.intel.last_error}</EuiCallOut><EuiSpacer size="s" /></>}
+      <EuiFlexGroup gutterSize="m">
+        <StatPanel title="P1 · act now" value={data.priority.P1} color={data.priority.P1 ? PRIORITY_COLOR.P1 : undefined} onClick={() => history.push('/cves?priority=P1')} sub="KEV, or risk ≥ 80" />
+        <StatPanel title="Actively exploited (KEV)" value={data.kev_cves} color={data.kev_cves ? '#9b1c1c' : undefined} onClick={() => history.push('/cves?kev=true')} sub={data.kev_cves ? `on ${data.kev_hosts} host(s)` : data.intel.enabled ? `checked against ${data.intel.kev_catalog_size ?? '—'} CISA KEV entries` : 'threat intel disabled'} />
+        <StatPanel title="P2 · next window" value={data.priority.P2} color={data.priority.P2 ? PRIORITY_COLOR.P2 : undefined} onClick={() => history.push('/cves?priority=P2')} />
+        <StatPanel title="Fixed by a reboot" value={data.fixed_by_reboot} color={data.fixed_by_reboot ? SEVERITY_COLOR.High : undefined} onClick={() => history.push('/cves?reboot=true')} sub="newer kernel already installed" />
+        <StatPanel title="Fleet risk" value={data.fleet_risk} sub="mean host risk, 0–1000" onClick={() => history.push('/hosts')} />
+      </EuiFlexGroup>
+      <EuiSpacer size="s" />
+      {(data.inactive_kernel > 0 || data.excepted > 0 || data.fix_not_offered > 0) && (
+        <><EuiText size="xs" color="subdued">
+          Accuracy: {data.inactive_kernel > 0 && <>{data.inactive_kernel} finding(s) on installed-but-not-running kernels are not counted · </>}
+          {data.excepted > 0 && <>{data.excepted} finding(s) under an exception · </>}
+          {data.fix_not_offered > 0 && <>{data.fix_not_offered} finding(s) have a vendor fix the host's repositories don't offer (missing security pocket or Ubuntu Pro/ESM — see the host page)</>}
+        </EuiText><EuiSpacer size="s" /></>
+      )}
       <EuiFlexGroup gutterSize="m">
         <StatPanel title="Critical CVEs" value={data.vulns.Critical} color={SEVERITY_COLOR.Critical} onClick={() => history.push('/cves?severity=Critical')} />
         <StatPanel title="High CVEs" value={data.vulns.High} color={SEVERITY_COLOR.High} onClick={() => history.push('/cves?severity=High')} />
@@ -67,8 +83,18 @@ export const OverviewPage = ({ api, core }: AppDeps) => {
               ))}
             </EuiFlexGroup>
             <EuiSpacer size="s" />
-            <EuiText size="xs" color="subdued">Score = 100 − deductions for pending security updates, CVEs past their SLA, pending reboots and stale scans. Every deduction is listed on the host page.</EuiText>
+            <EuiText size="xs" color="subdued">Score = 100 − deductions for pending security updates, CVEs past their SLA, open KEV CVEs, pending reboots and stale scans. Every deduction is listed on the host page.</EuiText>
           </Panel>
+          {data.rollouts.length > 0 && (
+            <>
+              <EuiSpacer size="m" />
+              <Panel title="Staged rollouts" action={<EuiLink onClick={() => history.push('/jobs')}>Jobs</EuiLink>}>
+                {data.rollouts.map((r) => (
+                  <EuiText size="s" key={r.job_id}><EuiHealth color={r.state.status === 'halted' ? 'danger' : r.state.status === 'soaking' ? 'warning' : 'primary'}><strong>{r.job_name}</strong> — ring {r.state.ring + 1}/{r.rings} {r.state.status}</EuiHealth><br /><small>{r.state.message}</small></EuiText>
+                ))}
+              </Panel>
+            </>
+          )}
         </EuiFlexItem>
         <EuiFlexItem grow={2}>
           <Panel title="New detections per day (30 days)">
@@ -89,12 +115,13 @@ export const OverviewPage = ({ api, core }: AppDeps) => {
       <EuiSpacer size="m" />
       <EuiFlexGroup gutterSize="m">
         <EuiFlexItem>
-          <Panel title="Hosts needing attention" action={<EuiLink onClick={() => history.push('/hosts')}>All hosts</EuiLink>}>
+          <Panel title="Riskiest hosts" action={<EuiLink onClick={() => history.push('/hosts')}>All hosts</EuiLink>}>
             {data.worst_hosts.length === 0 ? <EuiText size="s" color="subdued">Nothing scored yet.</EuiText> : (
               <EuiBasicTable items={data.worst_hosts} tableLayout="auto" columns={[
                 { field: 'agent_name', name: 'Host', render: (n: string, h: PatchHost) => <span><OsIcon os={h.os} name={h.os_name} /> <EuiLink onClick={() => history.push(`/hosts/${encodeURIComponent(h.id)}`)}>{n}</EuiLink></span> },
-                { field: 'score', name: 'Compliance', width: '170px', render: (s: number, h: PatchHost) => <ScoreBar score={s} compliance={h.compliance} /> },
-                { field: 'vulns', name: 'CVEs', render: (v: PatchHost['vulns']) => <span>{v.Critical ? <SevBadge severity="Critical" count={v.Critical} /> : null} {v.High ? <SevBadge severity="High" count={v.High} /> : null} {v.Medium ? <SevBadge severity="Medium" count={v.Medium} /> : null}</span> },
+                { field: 'risk', name: 'Risk', width: '60px', align: 'right' as const, render: (r: number, h: PatchHost) => <RiskValue risk={r ?? 0} max={1000} factors={h.risk_factors} /> },
+                { field: 'score', name: 'Compliance', width: '150px', render: (s: number, h: PatchHost) => <ScoreBar score={s} compliance={h.compliance} /> },
+                { field: 'priority', name: 'Open', render: (p: PatchHost['priority'], h: PatchHost) => (p ? <span>{h.kev_count ? <><KevBadge /> </> : null}{p.P1 ? <PriorityBadge priority="P1" count={p.P1} /> : null} {p.P2 ? <PriorityBadge priority="P2" count={p.P2} /> : null} {p.P3 ? <PriorityBadge priority="P3" count={p.P3} /> : null}</span> : '—') },
                 { field: 'updates_security', name: 'Sec. updates', width: '90px', align: 'right' as const },
                 { field: 'reboot_required', name: 'Reboot', width: '70px', render: (r: boolean) => (r ? <EuiHealth color="warning">yes</EuiHealth> : '—') },
               ]} />
@@ -102,10 +129,13 @@ export const OverviewPage = ({ api, core }: AppDeps) => {
           </Panel>
         </EuiFlexItem>
         <EuiFlexItem>
-          <Panel title="Most widespread CVEs" action={<EuiLink onClick={() => history.push('/cves')}>All vulnerabilities</EuiLink>}>
-            {data.top_cves.length === 0 ? <EuiText size="s" color="subdued">No vulnerabilities reported.</EuiText> : (
-              <EuiBasicTable items={data.top_cves} tableLayout="auto" columns={[
-                { field: 'id', name: 'CVE', render: (id: string) => <EuiLink onClick={() => history.push(`/cves/${encodeURIComponent(id)}`)}>{id}</EuiLink> },
+          <Panel title="Top risks" action={<EuiLink onClick={() => history.push('/cves')}>All vulnerabilities</EuiLink>}>
+            {data.top_risks.length === 0 ? <EuiText size="s" color="subdued">No vulnerabilities reported.</EuiText> : (
+              <EuiBasicTable items={data.top_risks} tableLayout="auto" columns={[
+                { field: 'id', name: 'CVE', render: (id: string, c: CveSummary) => <span><EuiLink onClick={() => history.push(`/cves/${encodeURIComponent(id)}`)}>{id}</EuiLink>{c.kev ? <> <KevBadge ransomware={c.kev_ransomware} due={c.kev_due} /></> : null}</span> },
+                { field: 'priority', name: '', width: '50px', render: (p: CveSummary['priority']) => <PriorityBadge priority={p} /> },
+                { field: 'risk', name: 'Risk', width: '50px', align: 'right' as const, render: (r: number, c: CveSummary) => <RiskValue risk={r} factors={c.risk_factors} /> },
+                { field: 'epss', name: 'EPSS', width: '60px', align: 'right' as const, render: (e?: number) => fmtEpss(e) },
                 { field: 'severity', name: 'Severity', width: '100px', render: (s: CveSummary['severity'], c: CveSummary) => <span><SevBadge severity={s} />{c.score !== undefined ? <small> {c.score}</small> : null}</span> },
                 { field: 'hosts_count', name: 'Hosts', width: '60px', align: 'right' as const },
                 { field: 'fixable_hosts', name: 'Fixable', width: '70px', align: 'right' as const },

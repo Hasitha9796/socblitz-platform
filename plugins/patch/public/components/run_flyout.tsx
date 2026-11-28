@@ -62,7 +62,7 @@ export const RunsTable = ({ runs, onOpen, showJob = true }: { runs: PatchRun[]; 
       columns={[
         { field: 'started_at', name: 'Started', width: '170px', render: (v: string) => fmtTs(v) },
         { field: 'kind', name: 'Kind', width: '70px', render: (k: string) => <EuiBadge color="hollow">{k}</EuiBadge> },
-        ...(showJob ? [{ field: 'job_name', name: 'Job', render: (v: string, r: PatchRun) => v || <em>{r.trigger === 'engine' ? 'scheduled fleet scan' : 'ad-hoc'}</em> }] : []),
+        ...(showJob ? [{ field: 'job_name', name: 'Job', render: (v: string, r: PatchRun) => (v ? <span>{v}{r.ring_name ? <> <EuiBadge color="primary">{r.ring_name}</EuiBadge></> : null}</span> : <em>{r.trigger === 'engine' ? 'scheduled fleet scan' : 'ad-hoc'}</em>) }] : []),
         { field: 'selection', name: 'What', render: (s: PatchRun['selection'], r: PatchRun) => (r.kind === 'patch' && s ? describeSelection(s) : r.kind === 'scan' ? 'update scan' : 'reboot') },
         { field: 'status', name: 'Status', width: '90px', render: (s: PatchRun['status']) => <RunStatusBadge status={s} /> },
         { field: 'targets_total', name: 'Hosts', width: '130px', render: (n: number, r: PatchRun) => `${r.targets_done}/${n}${r.targets_failed ? ` (${r.targets_failed} failed)` : ''}` },

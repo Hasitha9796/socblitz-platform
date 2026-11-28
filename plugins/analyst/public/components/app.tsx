@@ -16,11 +16,12 @@ const TABS = [
   { id: 'overview', label: 'Overview', path: '/' },
   { id: 'incidents', label: 'Incidents', path: '/incidents' },
   { id: 'review', label: 'Needs review', path: '/review' },
+  { id: 'approvals', label: 'Approvals', path: '/approvals' },
   { id: 'clients', label: 'Clients', path: '/clients' },
   { id: 'settings', label: 'Settings', path: '/settings' },
 ];
 
-const Nav = ({ review }: { review: number }) => {
+const Nav = ({ review, approvals }: { review: number; approvals: number }) => {
   const history = useHistory();
   const { pathname } = useLocation();
   const current = pathname === '/' ? 'overview' : TABS.slice(1).find((t) => pathname.startsWith(t.path))?.id ?? 'overview';
@@ -29,6 +30,7 @@ const Nav = ({ review }: { review: number }) => {
       {TABS.map((t) => (
         <EuiTab key={t.id} isSelected={current === t.id} onClick={() => history.push(t.path)}>
           {t.label}{t.id === 'review' && review > 0 && <>{' '}<EuiNotificationBadge color="accent">{review}</EuiNotificationBadge></>}
+          {t.id === 'approvals' && approvals > 0 && <>{' '}<EuiNotificationBadge color="accent">{approvals}</EuiNotificationBadge></>}
         </EuiTab>
       ))}
     </EuiTabs>
@@ -38,6 +40,7 @@ const Nav = ({ review }: { review: number }) => {
 export const AnalystApp = ({ history, core, api }: Omit<AppDeps, 'canWrite'> & { history: History }) => {
   const [status, setStatus] = useState<StatusWithAccess>();
   const [review, setReview] = useState(0);
+  const [approvals, setApprovals] = useState(0);
   useEffect(() => {
     let stop = false;
     const load = async () => {
@@ -47,6 +50,8 @@ export const AnalystApp = ({ history, core, api }: Omit<AppDeps, 'canWrite'> & {
         setStatus(s);
         const r = await api.incidents({ status: 'review', size: 1 });
         if (!stop) setReview(r.total);
+        const p = await api.incidents({ pending: true, size: 1 });
+        if (!stop) setApprovals(p.total);
       } catch { /* status errors are shown on the pages */ }
     };
     load();
@@ -67,17 +72,19 @@ export const AnalystApp = ({ history, core, api }: Omit<AppDeps, 'canWrite'> & {
             description={
               <EuiText size="s" color="subdued">
                 An autonomous Tier-1 analyst: groups new alerts into incidents, investigates each one with Claude and the SOC's own data, closes false positives,
-                opens cases for real threats and emails the affected client. Every decision is explained, auditable and correctable.
+                opens cases for real threats and emails the affected client. Escalations are then investigated in depth (timeline, scope, root cause) and containment is
+                proposed for an analyst to approve — approved actions run through Workflows. Every decision is explained, auditable and correctable.
               </EuiText>
             }
             bottomBorder
           />
-          <Nav review={review} />
+          <Nav review={review} approvals={approvals} />
           <EuiSpacer size="m" />
           <Switch>
             <Route exact path="/" render={() => <OverviewPage {...deps} status={status} />} />
             <Route exact path="/incidents" render={() => <IncidentsPage {...deps} />} />
             <Route exact path="/review" render={() => <IncidentsPage {...deps} fixedStatus="review" />} />
+            <Route exact path="/approvals" render={() => <IncidentsPage {...deps} pendingOnly />} />
             <Route path="/incidents/:id" render={({ match }) => <IncidentPage key={match.params.id} {...deps} id={decodeURIComponent(match.params.id)} />} />
             <Route exact path="/clients" render={() => <ClientsPage {...deps} />} />
             <Route exact path="/settings" render={() => <SettingsPage {...deps} />} />

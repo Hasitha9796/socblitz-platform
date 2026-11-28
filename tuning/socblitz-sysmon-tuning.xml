@@ -1,0 +1,50 @@
+<!--
+  Windows process-level monitoring on top of Sysmon. The SocBlitz Agent MSI installs
+  Sysmon (agent/README.md).
+
+  Stock rule 61603 parses every process start at level 0, so only the stock
+  detections reach the dashboard. 101000 makes each one an indexed alert.
+  Siblings are evaluated highest level first, so a stock detection above level
+  3 still wins and is not duplicated. Don't give 101000 the sysmon_event1 group:
+  stock detections hang off that group with if_group and would chain from it.
+
+  IDs 101000-101019.
+-->
+<group name="windows,sysmon,socblitz_process_monitoring,">
+
+  <rule id="101000" level="3">
+    <if_sid>61603</if_sid>
+    <description>Process started: $(win.eventdata.image) by $(win.eventdata.user), parent $(win.eventdata.parentImage)</description>
+    <options>no_full_log</options>
+    <group>process_creation,</group>
+  </rule>
+
+  <rule id="101001" level="3">
+    <if_sid>61606</if_sid>
+    <field name="win.eventdata.state">^Started$</field>
+    <description>Sysmon service started on this host</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- Below the AI analyst's level 7: also fires on every normal shutdown.
+       Being disabled outright is rule 100115. -->
+  <rule id="101002" level="6">
+    <if_sid>61606</if_sid>
+    <field name="win.eventdata.state">^Stopped$</field>
+    <description>Sysmon service stopped: process monitoring is off unless this host is rebooting</description>
+    <options>no_full_log</options>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+  </rule>
+
+  <!-- Raised by agent/payload/sysmon/install-sysmon.ps1 -->
+  <rule id="101010" level="7">
+    <if_sid>60601</if_sid>
+    <field name="win.system.providerName">^SocBlitz Agent$</field>
+    <field name="win.system.eventID">^901$</field>
+    <description>SocBlitz Agent could not deploy Sysmon: no process monitoring on this host. $(win.system.message)</description>
+    <options>no_full_log</options>
+  </rule>
+
+</group>

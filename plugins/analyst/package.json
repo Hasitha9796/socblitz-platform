@@ -1,7 +1,7 @@
 {
   "name": "socblitz-analyst",
-  "version": "1.0.1",
-  "description": "SocBlitz AI Analyst — an autonomous L1 SOC analyst for the Wazuh dashboard: groups new alerts into incidents, investigates each one with Claude and read-only SOC tools, closes false positives, opens cases for real threats and emails the affected client.",
+  "version": "1.1.0",
+  "description": "SocBlitz AI Analyst — an autonomous L1 SOC analyst for the Wazuh dashboard: groups new alerts into incidents, investigates each one with Claude and read-only SOC tools, closes false positives, opens cases for real threats and emails the affected client; then investigates escalations in depth and proposes containment that runs through Workflows once a person approves it.",
   "license": "Apache-2.0",
   "main": "target/server/index.js",
   "opensearchDashboards": {

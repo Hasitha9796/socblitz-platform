@@ -51,6 +51,57 @@ and records every step so a person can audit and correct it.
    `past_decisions`, and FP labels drive precedent closes, so the analyst
    gets better per client. The overview shows the **agreement rate**.
 
+## Stage 2: deep investigation and containment (1.1.0)
+
+After triage **escalates** an incident at or above
+`investigate_min_severity` (default medium), a second agent (the Tier-2
+*investigator*) takes over in the same background slot:
+
+1. **Investigates** with the triage tools plus `host_timeline`,
+   `entity_spread` (which other endpoints of the same client saw the
+   IP / user / hash / process), `process_tree` (Sysmon lineage, children,
+   network, files), `host_vulnerabilities` and `auth_activity`.
+2. **Reports**: narrative, root cause, impact, attack status
+   (ongoing / contained / unsuccessful / unknown), a timeline, scope (hosts,
+   users, IPs), MITRE and open questions. The report is posted to the case.
+3. **Proposes containment**: block IP, disable account (Linux), isolate
+   host, collect evidence. The engine (`server/services/response.ts`) checks
+   every proposal before anyone sees it, and marks it `blocked` with a reason
+   when it fails a check:
+   * the target endpoint belongs to the **same client** as the incident
+     (tenant isolation; the investigation tools enforce this too),
+   * every target (endpoint, IP, account) **appears in the evidence**: the
+     incident or the investigation's tool output. A log line cannot get an
+     arbitrary target in,
+   * no internal / reserved IPs, no enrolled endpoint IPs, no built-in or
+     machine accounts, no account disable on Windows, and nothing but IP
+     blocks on the manager.
+4. **Approval**: *AI Analyst › Approvals* (or the incident page). An approved
+   action becomes an **ad-hoc run in Workflows** (socblitzWorkflow ≥ 1.0.6 start
+   contract), so the Workflows kill switch, protected IPs / accounts /
+   agents, the hourly live-action budget and its audit events all apply. The
+   run is listed under *Workflows › Runs*. The result (done / simulated /
+   skipped / failed) goes back on the incident and the case.
+
+Settings › *Investigation & response*:
+
+| Setting | Default | |
+|---|---|---|
+| `investigate_enabled` | on | |
+| `investigate_min_severity` | medium | |
+| `investigate_model` | same as triage | a stronger model pays off here |
+| `investigate_max_tool_calls` | 20 | |
+| `response_mode` | `propose` | `off` / `propose` / `auto_low_risk` |
+| `response_containment` | `simulate` | `live` changes endpoints |
+
+`auto_low_risk` (active mode only) runs two shapes without a person:
+evidence collection on the incident's own endpoint, and a block of at most
+24 h on the **incident's own external source IP**, on the endpoint it
+attacked, when triage said true_positive at ≥ 80 %. Everything else waits.
+Labelling an incident false positive / benign rejects its pending actions.
+*Investigate in depth* on any triaged incident runs stage 2 by hand.
+Investigation cost counts against `daily_budget_usd`.
+
 ## Setup
 
 1. **Settings › Model**: Anthropic API key, then *Test connection*.
@@ -85,7 +136,7 @@ and records every step so a person can audit and correct it.
 * **Data leaves the box**: incident data is sent to Anthropic's API. Make sure
   client agreements allow it.
 
-## Audit alerts (`tuning/socblitz-analyst-tuning.xml`, 100500-100511)
+## Audit alerts (`tuning/socblitz-analyst-tuning.xml`, 100500-100517)
 
 | Rule | Level | Event |
 |---|---|---|
@@ -96,6 +147,11 @@ and records every step so a person can audit and correct it.
 | 100508 | 7 | investigation failed |
 | 100509 / 100510 | 3 / 5 | analyst feedback (agreed / corrected the AI) |
 | 100511 | 5 | switched on / off / mode change |
+| 100512 | 5 | deep investigation finished |
+| 100513 | 10 | containment proposed, approval needed |
+| 100514 / 100515 | 8 / 3 | action approved / rejected |
+| 100516 | 10 | action executed (live or simulated) |
+| 100517 | 12 | action FAILED |
 
 ## Storage
 

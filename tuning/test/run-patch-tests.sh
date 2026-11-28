@@ -2,7 +2,7 @@
 # Feeds every line of patch-events.json through wazuh-logtest and checks the
 # rule that fires. Expected ids are in the same order as the file.
 cd "$(dirname "$0")"
-expected=(100801 100802 100803 100804 100805 100806 100807 100808 100810 100809)
+expected=(100801 100802 100803 100804 100805 100806 100807 100808 100810 100809 100811 100812 100813 100814 100815 100816)
 i=0; fail=0
 while IFS= read -r line; do
   out="$(printf '%s\n' "$line" | sudo /var/ossec/bin/wazuh-logtest 2>&1)"

@@ -14,7 +14,7 @@ import * as fs from 'fs';
 import * as yaml from 'js-yaml';
 import type { Logger, OpenSearchClient } from '../../../../src/core/server';
 import {
-  AlertSample, DEFAULT_SETTINGS, EngineStatus, Overview, Run, RUN_FINAL, SECRET_MASK, SECRET_SETTINGS, TEMPLATES, validateWorkflow, Workflow,
+  AlertSample, DEFAULT_SETTINGS, EngineStatus, Overview, Run, RUN_FINAL, SECRET_MASK, SECRET_SETTINGS, Step, TEMPLATES, validateWorkflow, Workflow,
   WorkflowInput, WorkflowSettings,
 } from '../../common';
 import type { ForensicsContract } from '../types';
@@ -357,6 +357,31 @@ export class Engine {
     await this.store.put(INDEX.runs, run);
     await this.audit(run, decision === 'approved' ? 'approval_granted' : 'approval_rejected', `${user} ${decision} "${run.pending.message}"${comment ? ` — ${comment}` : ''}`);
     return this.executor.advance(runId);
+  }
+
+  /**
+   * Run containment steps that are not a saved workflow — the AI Analyst's
+   * approved response actions. They go through the same executor, so the
+   * kill switch, protected IPs / accounts / agents, the hourly live-action
+   * budget and the audit events apply exactly as for a saved workflow, and
+   * the run shows up in Workflows › Runs.
+   */
+  async startAdhoc(input: { source: string; name: string; steps: Step[]; alert: Record<string, any>; containment: 'simulate' | 'live'; startedBy: string; manualMinutes?: number }): Promise<Run> {
+    if (this.settings.paused) throw Object.assign(new Error('Workflow automation is paused (Workflows › Settings kill switch) — nothing was run'), { statusCode: 409 });
+    const allowed = new Set(['contain.block_ip', 'contain.disable_account', 'contain.isolate_host', 'contain.collect_triage']);
+    const bad = input.steps.filter((s) => !allowed.has(s.type));
+    if (!input.steps.length || bad.length) throw Object.assign(new Error(`Ad-hoc runs only take containment steps${bad.length ? ` (got ${bad.map((s) => s.type).join(', ')})` : ''}`), { statusCode: 400 });
+    const now = new Date().toISOString();
+    const wf: Workflow = {
+      id: `adhoc:${input.source}`.slice(0, 100), name: input.name.slice(0, 200), description: '', enabled: true, containment: input.containment,
+      trigger: { rule_ids: [], groups: [], min_level: 0, conditions: [] } as any, steps: input.steps, manual_minutes: input.manualMinutes ?? 10, tags: [input.source],
+      version: 1, created_at: now, created_by: input.startedBy, updated_at: now, updated_by: input.startedBy,
+    };
+    return this.startRun(wf, { alert: input.alert }, 'manual', input.startedBy);
+  }
+
+  async getRun(id: string): Promise<Run | undefined> {
+    return this.store.get<Run>(INDEX.runs, id);
   }
 
   async cancel(runId: string, user: string): Promise<Run | undefined> {
